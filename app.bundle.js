@@ -5682,7 +5682,7 @@
   var wdRows = (m) => (m.rows || []).length ? `<span class="wd-rows">${m.rows.map((r) => `<span>${[...r].map((c) => `<i class="${c}"></i>`).join("")}</span>`).join("")}</span>` : "";
   function wdLine(m) {
     const pid = m.players?.[0], nm = playerName(pid, m);
-    return `<div class="sd-line"><span class="who">${wdg.avatar({ id: pid, name: nm }, "mini")}${esc(nm)}</span><span class="sd-head">${m.word && String(m.daily) < tqToday() ? esc(String(m.word).toUpperCase()) : ""}</span><b class="${wdOk(m) ? "" : "sd-x"}">${wdOk(m) ? `${m.guesses}/6` : "nicht gel\xF6st"}</b></div><p class="others">${wdRows(m)}${wdOk(m) ? sdTime(tqSec(m)) : ""}${m.late ? " \xB7 nachgespielt" : ""}${m.offline ? " \xB7 offline gespielt" : ""}</p>`;
+    return `<div class="sd-line"><span class="who">${wdg.avatar({ id: pid, name: nm }, "mini")}${esc(nm)}</span><b class="${wdOk(m) ? "" : "sd-x"}">${wdOk(m) ? `${m.guesses}/6` : "nicht gel\xF6st"}</b></div><p class="others">${wdRows(m)}${wdOk(m) ? sdTime(tqSec(m)) : ""}${m.late ? " \xB7 nachgespielt" : ""}${m.offline ? " \xB7 offline gespielt" : ""}</p>`;
   }
   function wdDashboard(el, ctx) {
     const ms = wdAll();
@@ -5883,7 +5883,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.1";
+  var APP_VERSION = "3.2";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
