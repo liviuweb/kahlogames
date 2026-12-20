@@ -339,14 +339,15 @@
     const pad = (hi - lo) * 0.1;
     lo = Math.floor(lo - pad);
     hi = Math.ceil(hi + pad);
-    const n = Math.max(2, ...series.map((s) => s.points.length));
+    // Breite nach der Zahl der Stellen auf der x-Achse, nicht nach der längsten Reihe (sonst laufen Punkte rechts aus dem Bild)
+    const n = Math.max(2, xLabels.length, ...series.flatMap((s) => s.points.map((p, i) => (p.i ?? i) + 1)));
     const X = (i) => L + (W - L - R) * i / (n - 1), Y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
     const ticks = niceTicks(lo, hi, 4);
     let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(yLabel)}">`;
     svg += ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text class="ax" x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${fmtNum(t, 0)}</text>`).join("");
     const step = Math.ceil(n / 6);
     xLabels.forEach((l, i) => {
-      if (i % step === 0 || i === xLabels.length - 1) svg += `<text class="ax" x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`;
+      if (i % step === 0 && xLabels.length - 1 - i >= step / 2 || i === xLabels.length - 1) svg += `<text class="ax" x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`;
     });
     for (const s of series) {
       if (!s.points.length) continue;
@@ -519,19 +520,38 @@
     const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9));
     return `<ol class="res">${ids.map((id) => `<li class="${(m.winners || []).includes(id) ? "win" : ""}">${game.avatar({ id, name: playerName(id, m) }, "mini")}<span class="nm">${esc(playerName(id, m))}</span>${m.totals?.[id] != null ? `<b>${fmtNum(m.totals[id])}${unit}</b>` : ""}</li>`).join("")}</ol>`;
   }
-  function trendChart(game, matches, value, { colors, label = "" } = {}) {
+  function trendChart(game, matches, value, { colors, label = "", byDay } = {}) {
     const ids = [...new Set(matches.flatMap((m) => m.players))];
+    const dd = (k) => fmtDate(k, { day: "2-digit", month: "2-digit" });
+    if (byDay) {
+      // Eine Stelle je Tag (z. B. Tagesquiz): sortiert nach Spieltag, mehrere Werte am selben Tag werden gemittelt
+      const days = [...new Set(matches.map(byDay).filter(Boolean))].sort();
+      const pos = new Map(days.map((d, i) => [d, i]));
+      const series2 = ids.map((id, k) => {
+        const acc = new Map();
+        matches.forEach((m) => {
+          if (!m.players.includes(id)) return;
+          const d = byDay(m), v = value(m, id);
+          if (!d || v == null) return;
+          const a = acc.get(d) || { sum: 0, n: 0 };
+          a.sum += +v; a.n++; acc.set(d, a);
+        });
+        const pts = [...acc.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, a]) => ({ i: pos.get(d), y: a.sum / a.n, label: dd(d) }));
+        return { name: playerName(id, matches.find((m) => m.players.includes(id))), color: colors(id, k), points: pts };
+      }).filter((s) => s.points.length);
+      return lineChart(series2, { yLabel: label, xLabels: days.map(dd) });
+    }
     const series = ids.map((id, k) => {
       const pts = [];
       matches.forEach((m, i) => {
         if (m.players.includes(id)) {
           const v = value(m, id);
-          if (v != null) pts.push({ i, y: v, label: fmtDate(m.date, { day: "2-digit", month: "2-digit" }) });
+          if (v != null) pts.push({ i, y: v, label: dd(m.date) });
         }
       });
       return { name: playerName(id, matches.find((m) => m.players.includes(id))), color: colors(id, k), points: pts };
     }).filter((s) => s.points.length);
-    return lineChart(series, { yLabel: label, xLabels: matches.map((m) => fmtDate(m.date, { day: "2-digit", month: "2-digit" })) });
+    return lineChart(series, { yLabel: label, xLabels: matches.map((m) => dd(m.date)) });
   }
   function headToHead(game, matches, a, b, { lowWins = false } = {}) {
     const both = matches.filter((m) => m.players.includes(a) && m.players.includes(b));
@@ -5521,6 +5541,7 @@
   // Quizart: Nachrichten oder Allgemeinwissen (ältere Ersatzquizze "vorrat" zählen als Allgemeinwissen)
   var tqKind = (m) => m.set === "news" ? "news" : "wissen";
   var TQ_KIND = { news: "Nachrichten", wissen: "Allgemeinwissen" };
+  var tqDayOf = (m) => String(m.daily || m.date || "").slice(0, 10);
   // Tagessieger je Tag: rank(a,b) < 0 heißt a ist besser
   function tqDays(ms, rank, ok, kindOf) {
     const by = /* @__PURE__ */ new Map();
@@ -5634,7 +5655,7 @@
     const more = `<h3 class="sub-h">Tageswertung der letzten 14 Tage</h3>${tqDaysHtml(qzg, qzDays(ms).slice(0, 28), qzVal, "")}
       <h3 class="sub-h">Trefferquote</h3>${bars([...st].sort((a, b) => b.rate - a.rate), (s) => s.rate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.pts} von ${s.games * 10}` })}
       <h3 class="sub-h">\xD8 Zeit <small class="muted">\xB7 Minuten</small></h3>${bars([...st].sort((a, b) => a.avgSec - b.avgSec), (s) => s.avgSec / 60, { note: () => "weniger ist schneller" })}
-      ${ms.length > 1 ? `<h3 class="sub-h">Richtige im Verlauf</h3>${trendChart(qzg, ms, (m, id) => m.players?.[0] === id ? qzScore(m) : null, { colors: (id) => qzg.colorOf(id), label: "richtig" })}` : ""}`;
+      ${["news", "wissen"].map((k) => { const km = ms.filter((m) => tqKind(m) === k); return km.length > 1 ? `<h3 class="sub-h">Richtige im Verlauf <small class="muted">\xB7 ${TQ_KIND[k]}</small></h3>${trendChart(qzg, km, (m, id) => m.players?.[0] === id ? qzScore(m) : null, { colors: (id) => qzg.colorOf(id), label: "richtig", byDay: tqDayOf })}` : ""; }).join("")}`;
     el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(qzg, st, cols, { sort: "wins" })}<p class="hint">Sieg = Tagessieger unter allen, die an dem Tag gespielt haben.</p></section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
   }
@@ -5711,7 +5732,7 @@
     const dist = `<div class="table-wrap"><table class="lb"><thead><tr><th class="l">Spieler</th>${[1, 2, 3, 4, 5, 6].map((n) => `<th>${n}</th>`).join("")}<th>✕</th></tr></thead><tbody>
       ${st.map((s) => `<tr><td class="l">${wdg.avatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${s.dist.map((n) => `<td>${n || '<span class="muted">\xB7</span>'}</td>`).join("")}<td>${s.games - s.solved || '<span class="muted">\xB7</span>'}</td></tr>`).join("")}</tbody></table></div>`;
     const more = `<h3 class="sub-h">Tageswertung der letzten 14 Tage</h3>${tqDaysHtml(wdg, wdDays(ms).slice(0, 14), wdVal, "")}
-      ${ms.filter(wdOk).length > 1 ? `<h3 class="sub-h">Versuche im Verlauf</h3>${trendChart(wdg, ms, (m, id) => m.players?.[0] === id && wdOk(m) ? +m.guesses : null, { colors: (id) => wdg.colorOf(id), label: "Versuche" })}` : ""}`;
+      ${ms.filter(wdOk).length > 1 ? `<h3 class="sub-h">Versuche im Verlauf</h3>${trendChart(wdg, ms, (m, id) => m.players?.[0] === id && wdOk(m) ? +m.guesses : null, { colors: (id) => wdg.colorOf(id), label: "Versuche", byDay: tqDayOf })}` : ""}`;
     el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(wdg, st, cols, { sort: "wins" })}</section>
       <section class="panel"><h2 class="panel-title">Gel\xF6st im wievielten Versuch</h2>${dist}</section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
@@ -5883,7 +5904,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.2";
+  var APP_VERSION = "3.3";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
