@@ -862,6 +862,23 @@
       "Solo: 36 Karten kommen weg. Start mit 1 Karte in der Ablage, 2 im Gemeinschaftsgarten und 3 im eigenen Garten. Topfen geht ab dem ersten Zug.",
       "Solo pflanzt man 3 Karten: eigener Garten, Gemeinschaftsgarten, Ablage. Liegt eine fünfte Karte im Gemeinschaftsgarten, wird er geleert. Nach der letzten Karte darf man noch einmal topfen."
     ] },
+    harmonies: { goal: "Mit Spielsteinen eine Landschaft bauen, Tiere darin ansiedeln und am Ende die meisten Punkte haben.", items: [
+      "Dein Zug: Du nimmst alle 3 Steine von einem Feld der Tischmitte und legst sie auf deinen Plan. Das ist Pflicht.",
+      "Dazu darfst du einmal pro Zug eine Tierkarte nehmen (höchstens 4 unfertige gleichzeitig) und beliebig viele Tierwürfel legen, in jeder Reihenfolge.",
+      "Stapeln: Grau auf Grau (bis 3 hoch), Braun auf Braun (bis 2), Grün auf ein oder zwei Braune, Rot auf einen grauen, braunen oder roten Stein. Blau und Gelb liegen immer allein.",
+      "Tierwürfel: Das Muster der Karte muss genau so auf deinem Plan liegen, gedreht ist erlaubt. Auf ein Feld mit Würfel kommt kein Stein mehr.",
+      "Ende: Der Beutel ist leer oder jemand hat höchstens 2 freie Felder. Die Runde wird noch fertig gespielt.",
+      "Bäume mit Grün obendrauf: 1, 3 oder 7 Punkte bei Höhe 1, 2 oder 3.",
+      "Berge: ebenfalls 1, 3 oder 7 Punkte, aber nur neben einem anderen Berg.",
+      "Felder: 5 Punkte je Gruppe aus mindestens 2 gelben Steinen, egal wie groß.",
+      "Gebäude: 5 Punkte, wenn ringsum mindestens 3 verschiedene Farben liegen. Es zählt der oberste Stein.",
+      "Wasser auf Seite A: Nur der längste Fluss zählt. 2 bis 6 Steine bringen 2, 5, 8, 11 oder 15 Punkte, jeder weitere Stein 4.",
+      "Wasser auf Seite B: 5 Punkte je Insel. Eine Insel hat man immer.",
+      "Tierkarten: Es zählt die oberste Zahl, auf der kein Würfel mehr liegt. Unfertige Karten zählen mit, eine Karte mit allen Würfeln bringt 0.",
+      "Naturgeister (Variante): Jeder wählt am Anfang 1 von 2 Karten. Sie bringt am Ende nur Punkte, wenn ihr Würfel liegt.",
+      "Gleichstand: Mehr gelegte Tierwürfel gewinnen, sonst teilt ihr euch den Sieg.",
+      "Solo: 3 Felder in der Mitte und 3 offene Tierkarten. Nach jedem Zug kommen die 6 übrigen Steine aus dem Spiel. Ohne genommene Tierkarte darfst du eine austauschen. Ziel sind möglichst viele Sonnen."
+    ] },
     skyjo: { goal: "Möglichst wenig Punkte sammeln.", items: [
       "Jeder hat 12 verdeckte Karten (3 × 4) und deckt zu Beginn 2 davon auf.",
       "Im Zug: eine Karte vom Stapel oder der Ablage nehmen und gegen eine eigene tauschen. Oder die gezogene Karte abwerfen und dafür eine eigene aufdecken.",
@@ -6175,8 +6192,435 @@
   wdg.tabs = { dashboard: wdDashboard, neu: (el) => tqNeu(el, wdg), statistik: wdStatistik, verlauf: wdVerlauf };
   var wordle_default = wdg;
 
+  // js/games/harmonies.js
+  var HM_H = [1, 3, 7];
+  var hmRiver = (n) => n <= 6 ? [0, 0, 2, 5, 8, 11, 15][Math.max(0, n)] : 15 + 4 * (n - 6);
+  var HM_CATS = [
+    { key: "baeume", name: "Bäume", c: "#4E9A57" },
+    { key: "berge", name: "Berge", c: "#7C8798" },
+    { key: "felder", name: "Felder", c: "#E2B033" },
+    { key: "haeuser", name: "Gebäude", c: "#CF5A48" },
+    { key: "wasser", name: "Wasser", c: "#3D8FC0" },
+    { key: "tiere", name: "Tiere", c: "#E07F3A" },
+    { key: "geist", name: "Naturgeist", c: "#8A6BB8" }
+  ];
+  // Naturgeister: art "gruppe" bringt solo 1 Sonne, "anzahl" keine. f = Punkte je Zähler, auto = aus den Bäumen ablesbar
+  var HM_GEISTER = {
+    loewe: { n: "Löwe", t: "Feldgruppen", art: "gruppe", f: [["Gruppen aus 1–2 gelben Steinen", 2], ["Gruppen ab 3 gelben Steinen", 10]] },
+    falter: { n: "Schmetterling", t: "Feldgruppen", art: "gruppe", f: [["Gelbe Gruppen, auch einzelne Steine", 5]] },
+    rabe: { n: "Rabe", t: "Gebäudegruppen", art: "gruppe", f: [["Gebäudegruppen, auch einzelne", 4]] },
+    storch: { n: "Storch", t: "Gebäudegruppen", art: "gruppe", f: [["Gruppen ab 2 Gebäuden", 6]] },
+    libelle: { n: "Libelle", t: "Wassergruppen", art: "gruppe", f: [["Gruppen ab 2 blauen Steinen", 7]] },
+    schildkroete: { n: "Schildkröte", t: "Wasser", art: "anzahl", f: [["Blaue Steine", 2]] },
+    widder: { n: "Widder", t: "Berge", art: "anzahl", f: [["Berge der Höhe 2 und 3, auch einzelne", 4]] },
+    murmeltier: { n: "Murmeltier", t: "Berge", art: "anzahl", f: [["Berge der Höhe 1 und 2, auch einzelne", 3], ["Berge der Höhe 3", 1]] },
+    hirsch: { n: "Hirsch", t: "Bäume", art: "anzahl", auto: (b) => 4 * (b[1] + b[2]), info: "4 je Baum der Höhe 2 und 3" },
+    eule: { n: "Eule", t: "Bäume", art: "anzahl", auto: (b) => 3 * (b[0] + b[1]) + b[2], info: "3 je Baum der Höhe 1 und 2, 1 je Baum der Höhe 3" }
+  };
+  var hmBlank = () => ({ b: [0, 0, 0], g: [0, 0, 0], f: 0, h: 0, w: 0, i: 1, tiere: [], wuerfel: null, geist: "", gelegt: false, gz: [0, 0] });
+  function hmPoints(s, side, spirits) {
+    const h = (a) => a.reduce((x, n, i) => x + n * HM_H[i], 0), G = spirits && HM_GEISTER[s.geist];
+    const p = {
+      baeume: h(s.b),
+      berge: h(s.g),
+      felder: 5 * s.f,
+      haeuser: 5 * s.h,
+      wasser: side === "B" ? 5 * Math.max(1, s.i) : hmRiver(s.w),
+      tiere: s.tiere.reduce((a, b) => a + (+b || 0), 0),
+      geist: G && s.gelegt ? G.auto ? G.auto(s.b) : G.f.reduce((a, [, v], i) => a + v * (s.gz[i] || 0), 0) : 0
+    };
+    p.land = p.baeume + p.berge + p.felder + p.haeuser + p.wasser;
+    p.summe = p.land + p.tiere + p.geist;
+    return p;
+  }
+  // Solo: Sonnen aus Punkten, Planseite und Naturgeist
+  var HM_SUN = [40, 70, 90, 110, 130, 140, 150, 160];
+  function hmSuns(total, side, geist) {
+    return HM_SUN.filter((x) => total >= x).length + (side === "A" ? 1 : 0) + (geist ? HM_GEISTER[geist]?.art === "gruppe" ? 1 : 0 : 2);
+  }
+  var hmSunIc = '<svg class="hm-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.4" fill="#F0A52B"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M19.4 4.6l-2.1 2.1M6.7 17.3l-2.1 2.1" stroke="#F0A52B" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  // ---- Zeichnungen: kleine Landschaft aus Sechseckfeldern ----
+  var hmTile = (x, y, r, top2, side2) => {
+    const q = r * 0.5, h = r * 0.5, d = r * 0.3;
+    return `<path d="M${x - r} ${y}L${x - q} ${y + h}H${x + q}L${x + r} ${y}V${y + d}L${x + q} ${y + h + d}H${x - q}L${x - r} ${y + d}Z" fill="${side2}"/><path d="M${x - r} ${y}L${x - q} ${y - h}H${x + q}L${x + r} ${y}L${x + q} ${y + h}H${x - q}Z" fill="${top2}"/>`;
+  };
+  function hmThing(k, x, y, r = 20) {
+    const e = (cx, cy, rx, ry, f) => `<ellipse cx="${x + cx * r}" cy="${y + cy * r}" rx="${rx * r}" ry="${ry * r}" fill="${f}"/>`;
+    const p = (pts, f) => `<path d="M${pts.map(([a, b]) => `${(x + a * r).toFixed(1)} ${(y + b * r).toFixed(1)}`).join("L")}Z" fill="${f}"/>`;
+    const [t, n] = k.split("");
+    if (t === "b") {
+      if (n === "1") return hmTile(x, y, r, "#B9D79A", "#86AD6C") + e(-0.18, -0.2, 0.36, 0.34, "#4E9A57") + e(0.2, -0.14, 0.32, 0.28, "#6BB06A");
+      const s = n === "3" ? 1 : 0;
+      return hmTile(x, y, r, "#A9CD8C", "#7BA262") + p([[-0.08, 0.1], [0.08, 0.1], [0.06, -0.7 - s * 0.5], [-0.06, -0.7 - s * 0.5]], "#7A5238") + e(0, -0.75 - s * 0.1, 0.46, 0.44, "#3F8650") + e(0.12, -0.9 - s * 0.1, 0.26, 0.24, "#6BB06A") + (s ? e(0, -1.45, 0.36, 0.38, "#4E9A57") + e(0.1, -1.58, 0.19, 0.18, "#8CC67E") : "");
+    }
+    if (t === "g") {
+      const h = [0, 0.6, 1.15, 1.8][+n];
+      return hmTile(x, y, r, "#C3CAD3", "#8E98A8") + p([[-0.68, 0.12], [0, -h], [0.1, 0.36]], "#97A2B2") + p([[0, -h], [0.7, 0.12], [0.1, 0.36]], "#69758A") + (+n > 1 ? p([[-0.2, -h * 0.7 + 0.04], [0, -h], [0.2, -h * 0.68 + 0.04], [0.08, -h * 0.58], [-0.04, -h * 0.68]], "#FFFFFF") : "");
+    }
+    if (t === "f") return hmTile(x, y, r, "#F0C64E", "#C6962A") + [-0.4, -0.08, 0.24].map((o) => `<path d="M${x + (o - 0.2) * r} ${y + 0.28 * r}L${x + (o + 0.26) * r} ${y - 0.3 * r}" stroke="#D6A230" stroke-width="${r * 0.09}" stroke-linecap="round"/>`).join("");
+    if (t === "h") return hmTile(x, y, r, "#DCCFB4", "#B09C78") + p([[-0.42, -0.42], [0.06, -0.2], [0.06, 0.3], [-0.42, 0.08]], "#FFF3DF") + p([[0.06, -0.2], [0.5, -0.4], [0.5, 0.08], [0.06, 0.3]], "#E7D3B4") + p([[-0.5, -0.4], [-0.2, -0.92], [0.28, -0.74], [0.06, -0.14]], "#CF5A48") + p([[0.28, -0.74], [0.58, -0.4], [0.06, -0.14]], "#A33F33") + p([[0.2, -0.08], [0.34, -0.14], [0.34, 0.16], [0.2, 0.23]], "#7A5238");
+    if (t === "w") return hmTile(x, y + r * 0.1, r, "#5FB2DC", "#2F7DAA") + `<path d="M${x - 0.45 * r} ${y + 0.04 * r}q${0.16 * r} ${-0.14 * r} ${0.32 * r} 0t${0.32 * r} 0M${x - 0.15 * r} ${y + 0.32 * r}q${0.13 * r} ${-0.12 * r} ${0.26 * r} 0t${0.26 * r} 0" fill="none" stroke="#C8EAF8" stroke-width="${r * 0.08}" stroke-linecap="round"/>`;
+    return hmTile(x, y, r, "#DDE6C8", "#B4C19A");
+  }
+  // Berge hinten, Wald und Dorf in der Mitte, Felder und Wasser vorn
+  function hmScene(s, side, cls = "") {
+    const C2 = 11, R = 4, r = 20, rep2 = (k, n) => Array(Math.max(0, n || 0)).fill(k), cells = [];
+    for (let row = 0; row < R; row++) for (let c = 0; c < C2; c++) cells.push({ x: 26 + c * r * 1.5, y: 56 + row * r + (c % 2 ? r * 0.5 : 0), back: row, mid: Math.abs(c - 5) });
+    const back = [...rep2("g3", s.g[2]), ...rep2("g2", s.g[1]), ...rep2("b3", s.b[2]), ...rep2("g1", s.g[0]), ...rep2("b2", s.b[1]), ...rep2("h", s.h), ...rep2("b1", s.b[0])];
+    const front = [...rep2("w", side === "B" ? s.i > 1 ? s.i * 2 : 0 : s.w), ...rep2("f", s.f * 2)];
+    const order = [...cells].sort((a, b) => a.back - b.back || a.mid - b.mid);
+    front.slice(0, cells.length).forEach((k, i) => order[order.length - 1 - i].k = k);
+    const free = order.filter((c) => !c.k);
+    back.forEach((k, i) => free[i] && (free[i].k = k));
+    return `<svg class="hm-scene ${cls}" viewBox="0 0 352 158" aria-hidden="true">${cells.sort((a, b) => a.y - b.y).map((c) => hmThing(c.k || "x", c.x, c.y, r)).join("")}</svg>`;
+  }
+  var hmIcon = (k) => `<svg class="hm-ic" viewBox="0 0 48 48" aria-hidden="true">${k === "tiere" ? '<g fill="#E07F3A"><ellipse cx="24" cy="31" rx="10" ry="8.5"/><ellipse cx="11.5" cy="22" rx="4.2" ry="5.6"/><ellipse cx="19.5" cy="14.5" rx="4.2" ry="5.8"/><ellipse cx="28.5" cy="14.5" rx="4.2" ry="5.8"/><ellipse cx="36.5" cy="22" rx="4.2" ry="5.6"/></g>' : k === "geist" ? '<path d="M24 5c10 8 14 15 14 22a14 14 0 0 1-28 0C10 20 14 13 24 5Z" fill="#8A6BB8"/><path d="M24 41V20M24 31l7-6M24 27l-6-5" stroke="#E7DCF5" stroke-width="2.6" stroke-linecap="round" fill="none"/>' : hmThing({ baeume: "b2", berge: "g2", felder: "f", haeuser: "h", wasser: "w", b1: "b1", b2: "b2", b3: "b3", g1: "g1", g2: "g2", g3: "g3" }[k], 24, k === "b3" || k === "g3" ? 35 : 29, k === "b3" || k === "g3" ? 17 : 20)}</svg>`;
+  // Tiergesichter als Spieler-Symbole
+  var HM_PAL = [["fuchs", "Fuchs", "#DB6B33", "s"], ["hase", "Hase", "#B49A86", "l"], ["frosch", "Frosch", "#5BA452", "f"], ["dachs", "Dachs", "#59616E", "r"], ["eule", "Eule", "#8A6BB8", "t"], ["baer", "Bär", "#8B5A3C", "r"], ["ente", "Ente", "#2F8C86", "n"], ["maus", "Maus", "#9AA3AE", "R"], ["igel", "Igel", "#6E5645", "i"], ["kueken", "Küken", "#E7B62F", "n"], ["wolf", "Wolf", "#54779C", "s"], ["biber", "Biber", "#B0713F", "r"]].map(([k, n, c, e]) => ({ k, n, c, e }));
+  function hmFace(a) {
+    const two = (f) => f(-1) + f(1), c = a.c, lt = `color-mix(in srgb, ${c} 25%, #fff)`, X = (s, v) => 20 + s * v;
+    const ear = { s: (s) => `<path d="M${X(s, 14)} 5L${X(s, 3)} 13L${X(s, 14)} 20Z" fill="${c}"/>`, l: (s) => `<ellipse cx="${X(s, 6)}" cy="8" rx="3.6" ry="9" fill="${c}"/><ellipse cx="${X(s, 6)}" cy="8" rx="1.6" ry="6" fill="${lt}"/>`, r: (s) => `<circle cx="${X(s, 10)}" cy="11" r="4.6" fill="${c}"/>`, R: (s) => `<circle cx="${X(s, 11)}" cy="11" r="7" fill="${c}"/><circle cx="${X(s, 11)}" cy="11" r="4" fill="${lt}"/>`, f: (s) => `<circle cx="${X(s, 7)}" cy="11" r="5.4" fill="${c}"/>`, t: (s) => `<path d="M${X(s, 13)} 6L${X(s, 2)} 12L${X(s, 13)} 18Z" fill="${c}"/>`, i: () => "", n: () => "" }[a.e];
+    const bird = ["eule", "ente", "kueken"].includes(a.k), ey = a.e === "f" ? 11 : 20;
+    const spikes = a.e === "i" ? `<path d="M4 25L5 17L9 15L10 9L15 10L20 5L25 10L30 9L31 15L35 17L36 25Z" fill="${c}"/>` : "";
+    const mask = a.k === "eule" ? two((s) => `<circle cx="${X(s, 5.6)}" cy="20" r="5.4" fill="${lt}"/>`) : a.k === "dachs" ? '<path d="M17 9h6l1.5 24h-9z" fill="#fff"/>' : a.e === "f" ? '<path d="M12 26q8 6 16 0" fill="none" stroke="#1E2B3A" stroke-width="1.8" stroke-linecap="round"/>' : bird ? "" : `<ellipse cx="20" cy="28" rx="7.4" ry="5.4" fill="${lt}"/>`;
+    const nose = bird ? '<path d="M15.5 24h9L20 30Z" fill="#F08A24"/>' : a.e === "f" ? "" : '<ellipse cx="20" cy="25.4" rx="2.4" ry="1.8" fill="#1E2B3A"/>';
+    return `<svg class="hm-face" viewBox="0 0 40 40" aria-hidden="true">${two(ear)}${spikes}<ellipse cx="20" cy="23" rx="${a.e === "i" ? 11 : 13}" ry="${a.e === "i" ? 10.5 : 12.5}" fill="${a.e === "i" ? "#D9B893" : c}"/>${mask}${two((s) => `${a.e === "f" ? `<circle cx="${X(s, 7)}" cy="${ey}" r="3.4" fill="#fff"/>` : ""}<circle cx="${X(s, a.e === "f" ? 7 : 5.4)}" cy="${ey}" r="1.9" fill="#1E2B3A"/>`)}${nose}</svg>`;
+  }
+  var HM_DEMO = { ...hmBlank(), b: [2, 3, 3], g: [2, 2, 3], f: 3, h: 4, w: 9 };
+  var hmg = {
+    id: "harmonies",
+    name: "Harmonies",
+    theme: "theme-harmonies",
+    themeColor: "#DCE8EE",
+    dot: "#1F6B66",
+    avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${hmFace(pickFor("harmonies", HM_PAL, p.id))}</span>`,
+    icons: { pal: HM_PAL, current: (p) => pickFor("harmonies", HM_PAL, p.id), render: hmFace },
+    colorOf: (id) => pickFor("harmonies", HM_PAL, id).c,
+    winIcon: () => hmFace(HM_PAL[0]),
+    logo: () => `<div class="lg-harm">${hmScene(HM_DEMO, "A")}<span>Harmonies</span></div>`,
+    header: () => `<div class="hm-head">${hmScene(HM_DEMO, "A")}</div><h1 class="g-title">Harmonies</h1><p class="g-sub">Landschaft bauen, Tiere ansiedeln</p>`,
+    decor: () => '<svg class="hm-hills" viewBox="0 0 1440 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 150Q240 40 520 130T1010 95T1440 130V320H0Z" fill="#B9D3D6"/><path d="M0 215Q300 110 640 200T1440 175V320H0Z" fill="#9CC3BA"/><path d="M0 270Q380 190 760 255T1440 235V320H0Z" fill="#7FB09B"/></svg>'
+  };
+  var hmnm = (id, m) => playerName(id, m), hmav = (id, size = "mini") => hmg.avatar({ id }, size);
+  // Gleichstand: mehr Tierwürfel gewinnen, sonst geteilter Sieg
+  function hmResult(d) {
+    const pts = Object.fromEntries(d.players.map((id) => [id, hmPoints(d.s[id], d.side, d.spirits)]));
+    const totals = Object.fromEntries(d.players.map((id) => [id, pts[id].summe]));
+    const best = Math.max(...Object.values(totals)), tied = d.players.filter((id) => totals[id] === best);
+    const known = d.players.every((a) => d.s[a].wuerfel != null || !d.players.some((b) => b !== a && totals[a] === totals[b]));
+    const val = (id) => totals[id] * 1e3 + (known ? d.s[id].wuerfel || 0 : 0);
+    const places2 = Object.fromEntries(d.players.map((id) => [id, 1 + d.players.filter((o) => val(o) > val(id)).length]));
+    return { pts, totals, places: places2, tied, missing: tied.length > 1 && !known };
+  }
+  function hmBar(p) {
+    return stackBar(HM_CATS.map((c) => ({ label: c.name, value: Math.round((p[c.key] || 0) * 10) / 10, color: c.c })).filter((x) => x.value > 0), { label: "Punkte nach Bereich" });
+  }
+  var hmLegend = (spirits = true) => `<div class="legend">${HM_CATS.filter((c) => spirits || c.key !== "geist").map((c) => `<span><i style="background:${c.c}"></i>${c.name}</span>`).join("")}</div>`;
+  var HM_LAST = "kg.harmonies.setup";
+  function hmNeu(el, ctx) {
+    const d = draft.get("harmonies");
+    if (d) return hmPad(el, ctx, d);
+    let last = {};
+    try {
+      last = JSON.parse(localStorage.getItem(HM_LAST)) || {};
+    } catch {
+    }
+    const S = { mode: hmView.mode, side: last.side === "B" ? "B" : "A", spirits: !!last.spirits, sel: /* @__PURE__ */ new Set() };
+    const draw = () => {
+      el.innerHTML = `${rulesPanel(hmg)}<section class="panel"><div class="setup-grid">
+        <label class="field"><span>Gespielt am</span><input type="date" id="mDate" value="${S.date || today()}"></label>
+        <div><span class="field-label">Spielart</span>${seg("hmmode", [["multi", "2–4 Spieler"], ["solo", "Solo"]], S.mode)}</div></div>
+        <span class="field-label hm-l">Seite des Spielplans</span><div class="hm-sides">${[["A", "Fluss", "Der längste Fluss zählt"], ["B", "Inseln", "Jede Insel zählt 5"]].map(([k, n, t]) => `<button type="button" data-side="${k}" aria-pressed="${S.side === k}"><b>${k}</b><span>${n}<small>${t}</small></span></button>`).join("")}</div>
+        <button type="button" class="hm-toggle" data-spirits aria-pressed="${S.spirits}">${hmIcon("geist")}<span>Mit Naturgeist-Karten<small>Variante für Fortgeschrittene</small></span><i></i></button>
+        <div id="mPick" class="kpick"></div><button class="btn btn-primary wide" type="button" id="mStart">Punkte zählen</button></section>`;
+      const start = $("#mStart", el), min = S.mode === "solo" ? 1 : 2, max = S.mode === "solo" ? 1 : 4, chk = () => start.disabled = S.sel.size < min;
+      while (S.sel.size > max) S.sel.delete([...S.sel].pop());
+      playerPicker($("#mPick", el), { game: hmg, selected: S.sel, min, max, single: S.mode === "solo", label: S.mode === "solo" ? "Wer hat gespielt?" : "Wer hat mitgespielt?", onChange: chk });
+      chk();
+      const upd = (fn) => {
+        S.date = $("#mDate", el).value;
+        fn();
+        draw();
+      };
+      $('[data-seg="hmmode"]', el).onclick = (e) => e.target.dataset.v && upd(() => S.mode = e.target.dataset.v);
+      $$("[data-side]", el).forEach((b) => b.onclick = () => upd(() => S.side = b.dataset.side));
+      $("[data-spirits]", el).onclick = () => upd(() => S.spirits = !S.spirits);
+      start.onclick = () => {
+        try {
+          localStorage.setItem(HM_LAST, JSON.stringify({ side: S.side, spirits: S.spirits }));
+        } catch {
+        }
+        const players = kSort(S.sel);
+        draft.set("harmonies", { date: $("#mDate", el).value || today(), mode: S.mode, side: S.side, spirits: S.spirits, players, cur: players[0], s: Object.fromEntries(players.map((id) => [id, hmBlank()])) });
+        ctx.rerender();
+      };
+    };
+    draw();
+  }
+  // Wertungsblock: ein Spieler nach dem anderen, oben alle Zwischenstände
+  function hmPad(el, ctx, d) {
+    const save = () => draft.set("harmonies", d), s = () => d.s[d.cur], solo = d.mode === "solo";
+    const cnt = (path, n, label, icon = "", note = "") => `<div class="hm-cnt">${icon}<span class="hm-cl">${label}${note ? `<small>${note}</small>` : ""}</span><span class="hm-step"><button type="button" data-c="${path}" data-d="-1" aria-label="${label} weniger" ${n <= (path === "i" ? 1 : 0) ? "disabled" : ""}>−</button><output>${n}</output><button type="button" data-c="${path}" data-d="1" aria-label="${label} mehr">+</button></span></div>`;
+    const box = (k, body, hint = "") => {
+      const c = HM_CATS.find((x) => x.key === k);
+      return `<section class="hm-box" style="--c:${c.c}"><header>${hmIcon(k)}<h3>${c.name}</h3><b data-pt="${k}"></b></header>${body}${hint ? `<p class="hint">${hint}</p>` : ""}</section>`;
+    };
+    function draw() {
+      const x = s(), G = HM_GEISTER[x.geist], i = d.players.indexOf(d.cur), next = d.players[i + 1];
+      const y = window.scrollY;
+      el.innerHTML = `<div class="hm-who" role="group" aria-label="Spieler">${d.players.map((id) => `<button type="button" data-p="${id}" aria-pressed="${id === d.cur}">${hmav(id, "dot")}<span>${esc(hmnm(id))}</span><b data-sum="${id}"></b></button>`).join("")}</div>
+      <section class="hm-stage"><div data-scene></div><div class="hm-total"><small>${esc(hmnm(d.cur))}</small><b data-total></b>${solo ? '<span data-suns></span>' : ""}</div><p class="hm-meta">${fmtDate(d.date)} · Seite ${d.side}${d.spirits ? " · mit Naturgeist" : ""}${d.id ? " · wird bearbeitet" : ""}</p></section>
+      <div class="hm-grid">
+      ${box("baeume", [0, 1, 2].map((h) => cnt(`b.${h}`, x.b[h], `Höhe ${h + 1}`, hmIcon(`b${h + 1}`), `${HM_H[h]} ${h ? "Punkte" : "Punkt"}`)).join(""), "Nur Stapel mit Grün obendrauf.")}
+      ${box("berge", [0, 1, 2].map((h) => cnt(`g.${h}`, x.g[h], `Höhe ${h + 1}`, hmIcon(`g${h + 1}`), `${HM_H[h]} ${h ? "Punkte" : "Punkt"}`)).join(""), "Nur Berge, die an einen anderen Berg grenzen.")}
+      ${box("felder", cnt("f", x.f, "Felder", "", "je 5 Punkte"), "Ein Feld = mindestens 2 gelbe Steine nebeneinander, egal wie groß.")}
+      ${box("haeuser", cnt("h", x.h, "Gebäude", "", "je 5 Punkte"), "Nur mit mindestens 3 verschiedenen Farben ringsum.")}
+      ${d.side === "B" ? box("wasser", cnt("i", x.i, "Inseln", "", "je 5 Punkte"), "Durch Wasser getrennte Flächen, auch leere. Eine Insel hat jeder.") : box("wasser", cnt("w", x.w, "Längster Fluss", "", "Steine von Ende zu Ende"), "Immer den kürzesten Weg zwischen den Enden zählen.")}
+      ${box("tiere", `<div class="hm-animals">${x.tiere.map((v, k) => `<label><input type="number" inputmode="numeric" min="0" max="99" value="${v ?? ""}" placeholder="0" data-t="${k}" aria-label="Punkte Tierkarte ${k + 1}"><button type="button" data-tx="${k}" aria-label="Tierkarte ${k + 1} entfernen">×</button></label>`).join("")}<button type="button" class="hm-addt" data-tadd>+ Karte</button></div><label class="hm-cubes"><span>Gelegte Tierwürfel<small>entscheiden bei Gleichstand</small></span><input type="number" inputmode="numeric" min="0" max="75" value="${x.wuerfel ?? ""}" placeholder="–" data-cubes></label>`, "Je Karte die oberste Zahl ohne Würfel, auch bei unfertigen Karten.")}
+      ${d.spirits ? box("geist", `<select data-geist aria-label="Naturgeist"><option value="">Kein Naturgeist</option>${Object.entries(HM_GEISTER).map(([k, g2]) => `<option value="${k}" ${x.geist === k ? "selected" : ""}>${g2.n} (${g2.t})</option>`).join("")}</select>${G ? `<button type="button" class="hm-toggle" data-gelegt aria-pressed="${x.gelegt}"><span>Würfel gelegt<small>sonst keine Punkte</small></span><i></i></button>${x.gelegt ? G.auto ? `<p class="hint">${G.info}. Wird aus den Bäumen berechnet.</p>` : G.f.map(([l, v], k) => cnt(`gz.${k}`, x.gz[k] || 0, l, "", `je ${v} ${v === 1 ? "Punkt" : "Punkte"}`)).join("") : ""}` : ""}`) : ""}
+      </div>
+      <div class="live-actions"><button class="btn btn-ghost" type="button" data-cancel>${d.id ? "Bearbeiten abbrechen" : "Verwerfen"}</button>${next ? `<button class="btn btn-ghost" type="button" data-finish>${d.id ? "Speichern" : "Fertig & speichern"}</button><button class="btn btn-primary" type="button" data-next="${next}">Weiter: ${esc(hmnm(next))}</button>` : `<button class="btn btn-primary" type="button" data-finish>${d.id ? "Änderungen speichern" : "Spiel speichern"}</button>`}</div>`;
+      sums();
+      window.scrollTo(0, y);
+    }
+    function sums() {
+      const R = hmResult(d), p = R.pts[d.cur];
+      d.players.forEach((id) => {
+        const b = $(`[data-sum="${id}"]`, el);
+        b.textContent = R.totals[id];
+        b.parentElement.classList.toggle("lead", !solo && R.places[id] === 1 && R.totals[id] > (d.side === "B" ? 5 : 0));
+      });
+      $$("[data-pt]", el).forEach((b) => b.textContent = p[b.dataset.pt]);
+      $("[data-total]", el).textContent = p.summe;
+      $("[data-scene]", el).innerHTML = hmScene(s(), d.side);
+      if (solo) $("[data-suns]", el).innerHTML = `${hmSunIc}${hmSuns(p.summe, d.side, d.spirits ? s().geist : "")}`;
+    }
+    const num = (v, max) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : null;
+    };
+    el.onclick = async (e) => {
+      const q = (a) => e.target.closest(`[data-${a}]`), x = s();
+      let b;
+      if (b = q("c")) {
+        const [k, i] = b.dataset.c.split("."), lo = k === "i" ? 1 : 0, f = (v) => Math.max(lo, Math.min(40, (v || 0) + +b.dataset.d));
+        if (i != null) x[k][i] = f(x[k][i]);
+        else x[k] = f(x[k]);
+        const v = i != null ? x[k][i] : x[k];
+        b.parentElement.querySelector("output").textContent = v;
+        b.parentElement.firstElementChild.disabled = v <= lo;
+        save();
+        return sums();
+      }
+      if ((b = q("p")) || (b = q("next"))) {
+        d.cur = b.dataset.p || b.dataset.next;
+        save();
+        draw();
+        if (b.dataset.next) $(".hm-who", el).scrollIntoView({ block: "start" });
+        return;
+      }
+      if (q("tadd")) {
+        x.tiere.push(null);
+        save();
+        draw();
+        $(`[data-t="${x.tiere.length - 1}"]`, el)?.focus();
+      } else if (b = q("tx")) {
+        x.tiere.splice(+b.dataset.tx, 1);
+        save();
+        draw();
+      } else if (q("gelegt")) {
+        x.gelegt = !x.gelegt;
+        save();
+        draw();
+      } else if (q("cancel")) {
+        if (await confirmBox(d.id ? "Bearbeiten abbrechen? Die gespeicherte Partie bleibt, wie sie war." : "Alle Einträge verwerfen?", { ok: d.id ? "Abbrechen" : "Verwerfen", danger: !d.id })) {
+          draft.clear("harmonies");
+          el.onclick = el.oninput = el.onchange = null;
+          ctx.rerender();
+        }
+      } else if (b = q("finish")) finish(b);
+    };
+    el.oninput = (e) => {
+      const t = e.target;
+      if (t.dataset.t != null) s().tiere[+t.dataset.t] = num(t.value, 99);
+      else if (t.dataset.cubes != null) s().wuerfel = num(t.value, 75);
+      else return;
+      save();
+      sums();
+    };
+    el.onchange = (e) => {
+      if (e.target.dataset.geist == null) return;
+      Object.assign(s(), { geist: e.target.value, gz: [0, 0] });
+      save();
+      draw();
+    };
+    async function finish(btn) {
+      const R = hmResult(d), none = d.players.filter((id) => R.totals[id] <= (d.side === "B" ? 5 : 0));
+      if (none.length) {
+        d.cur = none[0];
+        draw();
+        return toast(`Für ${esc(none.map((id) => hmnm(id)).join(", "))} ist noch nichts eingetragen.`);
+      }
+      if (!solo && R.missing && !await confirmBox(`${esc(R.tied.map((id) => hmnm(id)).join(" und "))} haben gleich viele Punkte. Dann entscheiden die gelegten Tierwürfel, und die fehlen noch. Trotzdem als geteilten Sieg speichern?`, { title: "Gleichstand", ok: "Geteilter Sieg" })) return;
+      const winners = solo ? [] : d.players.filter((id) => R.places[id] === 1), byCubes = !solo && R.tied.length > 1 && winners.length < R.tied.length;
+      const suns = solo ? hmSuns(R.totals[d.cur], d.side, d.spirits ? d.s[d.cur].geist : "") : null;
+      const m = {
+        ...d.id ? { id: d.id, created: d.created } : {},
+        game: "harmonies",
+        date: d.date,
+        mode: d.mode,
+        side: d.side,
+        spirits: d.spirits,
+        players: d.players,
+        scores: d.s,
+        points: R.pts,
+        totals: R.totals,
+        places: R.places,
+        winners,
+        ...solo ? { suns } : {},
+        tags: [solo ? "Solo" : plural(d.players.length, "Spieler", "Spieler"), d.side === "A" ? "Seite A: Fluss" : "Seite B: Inseln", ...d.spirits ? ["Naturgeister"] : [], ...byCubes ? ["Tierwürfel entscheiden"] : []]
+      };
+      btn.disabled = true;
+      try {
+        await saveMatch(m);
+        draft.clear("harmonies");
+        el.onclick = el.oninput = el.onchange = null;
+        toast(solo ? `<b>${R.totals[d.cur]} Punkte</b>${plural(suns, "Sonne", "Sonnen")} für ${esc(hmnm(d.cur))}.` : `<b>Gespeichert</b>${esc(winners.map((id) => hmnm(id)).join(" & "))} ${winners.length > 1 ? "gewinnen" : "gewinnt"} mit ${R.totals[winners[0]]} Punkten${byCubes ? " dank der Tierwürfel" : ""}.`, { icon: hmav(winners[0] || d.cur, "big") });
+        hmView.mode = d.mode;
+        hmView.side = "all";
+        ctx.go("dashboard");
+      } catch (err) {
+        toast(esc(err.message));
+        btn.disabled = false;
+      }
+    }
+    draw();
+  }
+  var hmView = { mode: "multi", side: "all" };
+  var hmList = () => matchesOf("harmonies", (m) => (m.mode || "multi") === hmView.mode && (hmView.side === "all" || m.side === hmView.side));
+  var hmFilter = () => `<div class="filters">${seg("mode", [["multi", "Mehrspieler"], ["solo", "Solo"]], hmView.mode)}${seg("side", [["all", "Alle"], ["A", "A: Fluss"], ["B", "B: Inseln"]], hmView.side)}</div>`;
+  var hmBind = (el, redraw) => $$(".filters [data-seg]", el).forEach((x) => x.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    hmView[x.dataset.seg] = b.dataset.v;
+    redraw();
+  });
+  function hmStats(ms) {
+    const st = perPlayer(ms);
+    for (const s of st) {
+      const P = s.results.map((r) => r.m.points?.[s.id]).filter(Boolean), raw = s.results.map((r) => ({ m: r.m, x: r.m.scores?.[s.id] })).filter((r) => r.x);
+      s.player = { id: s.id, name: s.name };
+      s.cat = {};
+      s.catBest = {};
+      for (const c of HM_CATS) {
+        const v = P.map((p) => p[c.key] || 0);
+        s.cat[c.key] = kcAvg(v) ?? 0;
+        s.catBest[c.key] = v.length ? Math.max(...v) : 0;
+      }
+      const sum = P.reduce((a, p) => a + p.summe, 0), mx = (f) => raw.length ? Math.max(...raw.map(f)) : 0;
+      s.land = sum ? P.reduce((a, p) => a + p.land, 0) / sum : null;
+      s.river = mx((r) => r.m.side === "A" ? r.x.w : 0);
+      s.isles = mx((r) => r.m.side === "B" ? r.x.i : 0);
+      s.tall = raw.reduce((a, r) => a + r.x.b[2] + r.x.g[2], 0);
+      s.cards = kcAvg(raw.map((r) => r.x.tiere.filter((v) => v > 0).length));
+      s.cubes = mx((r) => r.x.wuerfel || 0);
+      s.c100 = s.totals.filter((t) => t >= 100).length;
+      const suns = s.results.map((r) => r.m.suns).filter((v) => v != null);
+      s.sunBest = suns.length ? Math.max(...suns) : null;
+      s.sunAvg = kcAvg(suns);
+      const sp = raw.filter((r) => r.m.spirits && r.x.geist);
+      s.spN = sp.length;
+      s.spOk = sp.filter((r) => r.x.gelegt).length;
+    }
+    return st;
+  }
+  function hmLine(m) {
+    const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9));
+    return `<ol class="res hm-res">${ids.map((id) => `<li class="${(m.winners || []).includes(id) ? "win" : ""}">${hmav(id)}<span class="nm">${esc(hmnm(id, m))}</span>${m.suns != null ? `<span class="hm-suns">${hmSunIc}${m.suns}</span>` : ""}<b>${m.totals?.[id] ?? "–"}</b>${m.points?.[id] ? hmBar(m.points[id]) : ""}</li>`).join("")}</ol>`;
+  }
+  function hmDash(el, ctx) {
+    const ms = hmList(), st = hmStats(ms), solo = hmView.mode === "solo", d = draft.get("harmonies");
+    const T = (title, key, fmt, o = {}) => {
+      const r = top(st, key, o);
+      return r || !o.opt ? statTile(title, r ? fmt(r.value) : "–", r ? whoList(hmg, r.who) : '<span class="muted">noch niemand</span>', o.note || "") : "";
+    };
+    const pos = (k) => ({ filter: (s) => s[k] > 0, opt: true });
+    let rec = null;
+    ms.forEach((m) => m.players.forEach((id) => {
+      if (m.scores?.[id] && (!rec || m.totals[id] > rec.t)) rec = { t: m.totals[id], id, m };
+    }));
+    el.innerHTML = `${hmFilter()}${rulesPanel(hmg)}${d ? `<section class="panel hm-run"><span>${d.id ? "Eine Partie wird gerade bearbeitet." : `Angefangene Wertung: ${esc(d.players.map((id) => hmnm(id)).join(", "))}`}</span><button class="btn btn-primary sm" type="button" data-new>Weiter</button></section>` : ""}
+    ${ms.length ? `<section class="panel hm-rec"><h2 class="panel-title">Schönste Landschaft</h2>${hmScene(rec.m.scores[rec.id], rec.m.side)}<p>${hmav(rec.id, "dot")}<span><b>${rec.t} Punkte</b> von ${esc(hmnm(rec.id, rec.m))}<small>${fmtDate(rec.m.date)}</small></span></p></section>
+    <div class="stats-grid">${[
+      ...solo ? [T("Meiste Sonnen", "sunBest", (v) => v), T("Meiste Solo-Partien", "games", (v) => v)] : [T("Meiste Siege", "wins", (v) => v, { filter: (s) => s.wins > 0 }), T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" })],
+      T("Bester Schnitt", "avg", (v) => fmtNum(v)),
+      T("100er-Club", "c100", (v) => `${v}×`, { filter: (s) => s.c100 > 0, note: "Partien ab 100 Punkten" }),
+      T("Längster Fluss", "river", (v) => plural(v, "Stein", "Steine"), pos("river")),
+      T("Meiste Inseln", "isles", (v) => v, pos("isles")),
+      T("Hoch hinaus", "tall", (v) => v, { ...pos("tall"), note: "Bäume und Berge der Höhe 3" }),
+      T("Meiste Tierwürfel", "cubes", (v) => v, { ...pos("cubes"), note: "in einer Partie" })
+    ].join("")}</div>
+    <section class="panel"><h2 class="panel-title">Wer punktet womit?</h2><ul class="hm-mix">${[...st].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${hmav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${hmBar(s.cat)}</li>`).join("")}</ul>${hmLegend(ms.some((m) => m.spirits))}</section>
+    <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => `<div class="mini-hist"><span class="hist-date">${fmtDate(m.date)} · ${(m.tags || []).slice(1).map(esc).join(" · ")}</span>${hmLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Für diese Auswahl gibt es noch keine Partie.</p>${d ? "" : '<button class="btn btn-primary" type="button" data-new>Partie eintragen</button>'}</div>`}`;
+    hmBind(el, () => hmDash(el, ctx));
+    $$("[data-new]", el).forEach((b) => b.onclick = () => ctx.go("neu"));
+    if (ms.length) $("[data-all]", el).onclick = () => ctx.go("verlauf");
+  }
+  function hmStat(el, ctx) {
+    const ms = hmList(), st = hmStats(ms).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0)), solo = hmView.mode === "solo";
+    if (!ms.length) {
+      el.innerHTML = `${hmFilter()}<div class="empty-state panel"><p>Für diese Auswahl gibt es noch keine Partien.</p></div>`;
+      return hmBind(el, () => hmStat(el, ctx));
+    }
+    const num = (v) => fmtNum(v), cats = HM_CATS.filter((c) => c.key !== "geist" || ms.some((m) => m.spirits));
+    const cols = [{ key: "games", label: "Partien" }, ...solo ? [] : [{ key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }], { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }, ...solo ? [{ key: "sunAvg", label: "Ø Sonnen", fmt: num }, { key: "sunBest", label: "Meiste Sonnen" }] : []];
+    const max = Object.fromEntries(cats.map((c) => [c.key, Math.max(...st.map((s) => s.cat[c.key]))]));
+    const bar = (l, val, note, o = {}) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: hmav(s.id), color: hmg.colorOf(s.id), note: note ? note(s) : "" })), { digits: 1, ...o });
+    const sides = ["A", "B"].map((k) => {
+      const v = ms.filter((m) => m.side === k).flatMap((m) => Object.values(m.totals));
+      return v.length ? { label: k === "A" ? "A: Fluss" : "B: Inseln", value: kcAvg(v), color: k === "A" ? "#3D8FC0" : "#2F8C86", note: plural(ms.filter((m) => m.side === k).length, "Partie", "Partien") } : null;
+    }).filter(Boolean);
+    const G = {};
+    ms.filter((m) => m.spirits).forEach((m) => m.players.forEach((id) => {
+      const x = m.scores?.[id];
+      if (!x || !HM_GEISTER[x.geist]) return;
+      const g2 = G[x.geist] ||= { n: 0, ok: 0, pts: 0 };
+      g2.n++;
+      if (x.gelegt) g2.ok++;
+      g2.pts += m.points?.[id]?.geist || 0;
+    }));
+    const spirits = Object.entries(G).sort((a, b) => b[1].n - a[1].n), streaks = st.filter((s) => s.streak);
+    const more = `<h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(hmg, ms, (m, id) => m.totals?.[id], { colors: (id) => hmg.colorOf(id), label: "Punkte" })}
+      <h3 class="sub-h">Anteil der Landschaft an den Punkten</h3>${bar(st.filter((s) => s.land != null), (s) => s.land * 100, null, { unit: " %", digits: 0, max: 100 })}
+      <h3 class="sub-h">Rekorde je Bereich</h3><ul class="kings">${cats.map((c) => {
+      const b = st.reduce((a, s) => s.catBest[c.key] > a.catBest[c.key] ? s : a);
+      return `<li>${hmIcon(c.key)}<span class="k-cat">${c.name}</span><span class="who">${hmav(b.id)}${esc(b.name)}</span><b>${b.catBest[c.key]}</b></li>`;
+    }).join("")}</ul>
+      <h3 class="sub-h">Tierkarten mit Punkten je Partie</h3>${bar(st, (s) => s.cards ?? 0)}
+      ${sides.length > 1 ? `<h3 class="sub-h">Ø Punkte je Planseite</h3>${barChart(sides)}` : ""}
+      ${spirits.length ? `<h3 class="sub-h">Naturgeister</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Karte</th><th>Gewählt</th><th>Würfel gelegt</th><th>Ø Punkte</th></tr></thead><tbody>${spirits.map(([k, g2]) => `<tr><td class="l">${HM_GEISTER[k].n}</td><td>${g2.n}</td><td>${g2.ok}</td><td>${fmtNum(g2.pts / g2.n)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${solo ? "" : `${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", { digits: 0 })}` : ""}<h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`}`;
+    el.innerHTML = `${hmFilter()}<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(hmg, st, cols, { sort: solo ? "sunAvg" : "wins" })}</section>
+    ${solo ? `<section class="panel"><h2 class="panel-title">So gibt es Sonnen</h2><div class="hm-suntab">${HM_SUN.map((v, i) => `<span><b>${v}</b>${hmSunIc}${i + 1}</span>`).join("")}</div><p class="hint">Dazu +1 für Seite A, +2 ohne Naturgeist oder +1 mit einem Naturgeist, der Gruppen wertet (Löwe, Schmetterling, Rabe, Storch, Libelle).</p></section>` : ""}
+    <section class="panel"><h2 class="panel-title">Ø Punkte je Bereich</h2><div class="table-wrap"><table class="lb cat-t hm-t"><thead><tr><th class="l">Spieler</th>${cats.map((c) => `<th title="${c.name}">${hmIcon(c.key)}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${hmav(s.id)}<span class="nm">${esc(s.name)}</span></td>${cats.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Fett = bester Wert.</p></section>
+    <section class="panel">${details("Mehr Statistiken", more)}</section>`;
+    hmBind(el, () => hmStat(el, ctx));
+    const h = $("#h2h", el);
+    if (h) h2hBlock(h, hmg, ms);
+  }
+  function hmHist(el, ctx) {
+    historyList(el, ctx, { matches: matchesOf("harmonies"), line: hmLine, onEdit: async (m) => {
+      const cur = draft.get("harmonies");
+      if (cur && !await confirmBox("Es gibt noch eine angefangene Wertung. Verwerfen und diese Partie bearbeiten?", { ok: "Verwerfen", danger: true })) return;
+      draft.set("harmonies", { id: m.id, created: m.created, date: m.date, mode: m.mode || "multi", side: m.side || "A", spirits: !!m.spirits, players: m.players, cur: m.players[0], s: JSON.parse(JSON.stringify(Object.fromEntries(m.players.map((id) => [id, { ...hmBlank(), ...m.scores?.[id] || {} }])))) });
+      ctx.go("neu");
+    } });
+  }
+  hmg.tabs = { dashboard: hmDash, neu: hmNeu, statistik: hmStat, verlauf: hmHist };
+  var harmonies_default = hmg;
+
   // js/games/registry.js
-  var GAMES = [floriferous_default, herbaceous_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
+  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
   var gameById = (id) => GAMES.find((g2) => g2.id === id);
 
   // js/global.js
@@ -6338,7 +6782,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.4";
+  var APP_VERSION = "3.5";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
