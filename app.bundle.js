@@ -846,6 +846,22 @@
       "Am Ende zählen: Missionen, Steine, Desires, Kitsch und das Blumengesteck.",
       "Solo spielst du gegen die Krähe. Deine Punkte ergeben die Stimmung von Anxious bis Nirvana."
     ] },
+    herbaceous: { goal: "Kräuter sammeln und so in die vier Gefäße topfen, dass am Ende die meisten Punkte drinstecken.", items: [
+      "Vorbereitung: Jeder hat vier Gefäße. Aus den 72 Kräuterkarten kommen zu dritt 12 und zu zweit 24 ungesehen aus dem Spiel.",
+      "Dein Zug: Erst darfst du ein Gefäß füllen (noch nicht in deinem ersten Zug), dann musst du pflanzen, solange Karten im Stapel sind.",
+      "Pflanzen: Karte ziehen und entscheiden, ob sie in deinen Garten oder in den Gemeinschaftsgarten kommt. Die zweite Karte geht an den anderen Ort.",
+      "Topfen: Nimm passende Karten aus deinem Garten und dem Gemeinschaftsgarten. Pro Zug nur ein Gefäß, jedes Gefäß nur einmal im Spiel.",
+      "Großer Topf, 1 bis 7 gleiche Kräuter: 2, 6, 10, 14, 18, 20 oder 22 Punkte.",
+      "Holzkasten, lauter verschiedene Kräuter: 2 bis 7 Karten bringen 3, 4, 6, 8, 12 oder 14 Punkte.",
+      "Kleine Töpfe, 1 bis 6 Paare, jedes Paar eine andere Sorte: 4, 8, 12, 14, 16 oder 18 Punkte.",
+      "Einmachglas, 3 beliebige Kräuter: 6 Punkte (2 je Karte). Nur hier dürfen Minze (+1), Schnittlauch (+2) und Thymian (+3) hinein.",
+      "Kräuterkeks: Wer als Erster Minze, Schnittlauch und Thymian zusammen im Glas hat, bekommt 5 Punkte extra.",
+      "Ist der Stapel leer, wird reihum weiter getopft, bis niemand mehr kann oder will. Jedes übrige Kraut im eigenen Garten zählt 1 Punkt.",
+      "Gleichstand: Das wertvollere Einmachglas gewinnt, sonst teilt ihr euch den Sieg.",
+      "Teams (2 gegen 2): Partner sitzen sich gegenüber. Man pflanzt 3 Karten: eigener Garten, Garten des Partners, Gemeinschaftsgarten. Die Punkte beider zählen zusammen, in der Expertenwertung nur die des Schwächeren.",
+      "Solo: 36 Karten kommen weg. Start mit 1 Karte in der Ablage, 2 im Gemeinschaftsgarten und 3 im eigenen Garten. Topfen geht ab dem ersten Zug.",
+      "Solo pflanzt man 3 Karten: eigener Garten, Gemeinschaftsgarten, Ablage. Liegt eine fünfte Karte im Gemeinschaftsgarten, wird er geleert. Nach der letzten Karte darf man noch einmal topfen."
+    ] },
     skyjo: { goal: "Möglichst wenig Punkte sammeln.", items: [
       "Jeder hat 12 verdeckte Karten (3 × 4) und deckt zu Beginn 2 davon auf.",
       "Im Zug: eine Karte vom Stapel oder der Ablage nehmen und gegen eine eigene tauschen. Oder die gezogene Karte abwerfen und dafür eine eigene aufdecken.",
@@ -1483,6 +1499,424 @@
     winIcon: () => img("butterfly"),
     tabs: { dashboard, neu: newGame, statistik, verlauf }
   };
+
+  // js/games/herbaceous.js
+  // Punkte je Gefäß nach Kartenzahl (Index = Karten bzw. Paare), Werte von den Gefäßkarten
+  var HB_PTS = {
+    topf: [0, 2, 6, 10, 14, 18, 20, 22],
+    kasten: [0, 0, 3, 4, 6, 8, 12, 14],
+    toepfe: [0, 4, 8, 12, 14, 16, 18],
+    glas: [0, 2, 4, 6]
+  };
+  var HB_CATS = [
+    { key: "topf", name: "Großer Topf", icon: "hb_topf", hint: "gleiche Kräuter", unit: "Karten" },
+    { key: "kasten", name: "Holzkasten", icon: "hb_kasten", hint: "lauter verschiedene Kräuter", unit: "Karten" },
+    { key: "toepfe", name: "Kleine Töpfe", icon: "hb_toepfe", hint: "verschiedene Paare", unit: "Paare" },
+    { key: "glas", name: "Einmachglas", icon: "hb_glas", hint: "3 beliebige Kräuter" },
+    { key: "garten", name: "Garten", icon: "hb_garten", hint: "übrige Kräuter im eigenen Garten", unit: "Karten" },
+    { key: "keks", name: "Kräuterkeks", icon: "hb_keks", hint: "zuerst Minze, Schnittlauch und Thymian im Glas" }
+  ];
+  var HB_KEKS = 5, HB_GMAX = 72;
+  var HB_SPECIAL = [[0, "Normales Kraut", "hb_s_salbei"], [1, "Minze", "hb_s_minze"], [2, "Schnittlauch", "hb_s_schnittlauch"], [3, "Thymian", "hb_s_thymian"]];
+  var HB_MODES = { solo: "Solo", multi: "Multiplayer", team: "Teams" };
+  var HB_RANKS = ["Keimling", "Topfgucker", "Beetplaner", "Grüner Daumen", "Kräuterprofi", "Kräuterlegende"];
+  var HB_RANK_COL = ["#DCE8C6", "#BFD69B", "#9CBF72", "#76A24F", "#4F8240", "#2E5E33"];
+  var HB_LIM = [37, 42, 47, 52, 57];
+  var hbRank = (pts) => HB_LIM.filter((l) => pts >= l).length;
+  var hbRankRange = (i) => i === 0 ? `unter ${HB_LIM[0]}` : i === 5 ? `ab ${HB_LIM[4]}` : `${HB_LIM[i - 1]}–${HB_LIM[i] - 1}`;
+  var hbRankChip = (i) => `<span class="mood-chip hb-r${i}">${HB_RANKS[i]}</span>`;
+  var HB_HERBS = [["lavendel", "Lavendel"], ["salbei", "Salbei"], ["safran", "Safran"], ["rosmarin", "Rosmarin"], ["minze", "Minze"], ["schnittlauch", "Schnittlauch"], ["lorbeer", "Lorbeer"], ["dill", "Dill"], ["thymian", "Thymian"], ["estragon", "Estragon"]];
+  var hbEmpty = () => ({ topf: 0, kasten: 0, toepfe: 0, glas: [], garten: 0, keks: false });
+  var hbJar = (s) => HB_PTS.glas[s.glas.length] + s.glas.reduce((a, b) => a + b, 0);
+  var hbFull = (s) => [1, 2, 3].every((v) => s.glas.includes(v));
+  function hbPoints(s) {
+    const p = { topf: HB_PTS.topf[s.topf] || 0, kasten: HB_PTS.kasten[s.kasten] || 0, toepfe: HB_PTS.toepfe[s.toepfe] || 0, glas: hbJar(s), garten: +s.garten || 0, keks: s.keks ? HB_KEKS : 0 };
+    p.summe = p.topf + p.kasten + p.toepfe + p.glas + p.garten + p.keks;
+    return p;
+  }
+  // Rangfolge nach Punkten, bei Gleichstand entscheidet das Einmachglas, danach geteilter Platz
+  function hbPlaces(ids, val) {
+    const cmp = (a, b) => {
+      const x = val(a), y = val(b);
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i];
+      return 0;
+    };
+    return Object.fromEntries(ids.map((id) => [id, 1 + ids.filter((o) => cmp(o, id) < 0).length]));
+  }
+  var hbTeamOf = (S, id) => S.teams?.[id] === "B" ? "B" : "A";
+  // Ergebnis einer Partie; im Teamspiel zählt die Summe, in der Expertenwertung der schwächere Partner
+  function hbResult(S, ids) {
+    const pts = Object.fromEntries(ids.map((id) => [id, hbPoints(S.scores[id] || hbEmpty())]));
+    const totals = Object.fromEntries(ids.map((id) => [id, pts[id].summe]));
+    if (S.mode !== "team") {
+      const pl2 = hbPlaces(ids, (id) => [totals[id], pts[id].glas]);
+      return { pts, totals, places: pl2, winners: S.mode === "multi" ? ids.filter((id) => pl2[id] === 1) : [] };
+    }
+    const T = {};
+    for (const t of ["A", "B"]) {
+      const m = ids.filter((id) => hbTeamOf(S, id) === t), v = m.map((id) => totals[id]), g = m.map((id) => pts[id].glas);
+      T[t] = { ids: m, total: m.length ? S.expert ? Math.min(...v) : v.reduce((a, b) => a + b, 0) : 0, glas: g.reduce((a, b) => a + b, 0), glasMax: Math.max(0, ...g) };
+    }
+    const tp = hbPlaces(["A", "B"], (t) => [T[t].total, T[t].glas, T[t].glasMax]);
+    return { pts, totals, team: T, places: Object.fromEntries(ids.map((id) => [id, tp[hbTeamOf(S, id)]])), winners: ids.filter((id) => tp[hbTeamOf(S, id)] === 1) };
+  }
+  var hbCache = { key: "", map: /* @__PURE__ */ new Map() };
+  function hbLook(p) {
+    const key = store.players.map((x) => x.id + JSON.stringify(x.looks?.herbaceous || "")).join("|");
+    if (key !== hbCache.key) {
+      const map = /* @__PURE__ */ new Map(), used = /* @__PURE__ */ new Set(), ps = playersByCreated();
+      ps.forEach((x) => {
+        const l = x.looks?.herbaceous;
+        if (l) {
+          map.set(x.id, l);
+          used.add(l.herb);
+        }
+      });
+      let k = 0;
+      ps.forEach((x, i) => {
+        if (map.has(x.id)) return;
+        for (let g = 0; g < HB_HERBS.length && used.has(HB_HERBS[k % HB_HERBS.length][0]); g++) k++;
+        const herb = HB_HERBS[k % HB_HERBS.length][0];
+        used.add(herb);
+        map.set(x.id, { herb, color: ["yellow", "purple", "pink", "orange", "white"][(k + Math.floor(k / 5)) % 5], insect: INSECTS[(i * 2 + 1) % 5][0] });
+        k++;
+      });
+      hbCache = { key, map };
+    }
+    return hbCache.map.get(p.id) || { herb: "minze", color: "white", insect: "ladybug" };
+  }
+  var hbColor = (id) => colorHex(hbLook({ id }).color);
+  function hbAvatar(p, size = "dot") {
+    const l = hbLook(p);
+    return `<span class="av av-${size} hb-av" style="--c:${colorHex(l.color)}" aria-hidden="true">${img(`hb_s_${l.herb}`)}</span>`;
+  }
+  var hbArt = (l) => `<div class="card-art">${img(`bg_${l.color}`, "ca-bg")}${img(`hb_${l.herb}`, "hb-ca")}${img(`ins_${l.insect}`, `ca-ins ins-${l.insect}`)}</div>`;
+  function hbLookEditor(el, p, looks, set) {
+    let l = { ...looks.herbaceous || hbLook(p) };
+    const opt = (attr, k, n, on, inner, cls = "") => `<button type="button" class="look-opt ${cls} ${on ? "on" : ""}" data-${attr}="${k}" aria-label="${n}" title="${n}">${inner}</button>`;
+    const draw = () => {
+      el.innerHTML = `<div class="look-prev">${hbArt(l)}</div>
+      <span class="field-label">Kraut</span><div class="look-opts hb-looks">${HB_HERBS.map(([k, n]) => opt("herb", k, n, l.herb === k, img(`hb_s_${k}`))).join("")}</div>
+      <span class="field-label">Farbe</span><div class="look-opts">${COLORS.map(([k, n, h]) => opt("c", k, n, l.color === k, `<i style="background:${h}"></i>`, "sw")).join("")}</div>
+      <span class="field-label">Gartengast</span><div class="look-opts">${INSECTS.map(([k, n]) => opt("ins", k, n, l.insect === k, img(`ins_${k}`))).join("")}</div>`;
+    };
+    draw();
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest(".look-opt");
+      if (!b) return;
+      if (b.dataset.herb) l.herb = b.dataset.herb;
+      if (b.dataset.c) l.color = b.dataset.c;
+      if (b.dataset.ins) l.insect = b.dataset.ins;
+      set({ ...looks, herbaceous: { ...l } });
+      draw();
+    });
+  }
+  var hbView = { mode: "multi" };
+  var hbFilter = () => `<div class="filters">${seg("hbmode", [["multi", "Multiplayer"], ["solo", "Solo"], ["team", "Teams"]], hbView.mode, "seg-big")}</div>`;
+  var hbBind = (el, redraw) => $('[data-seg="hbmode"]', el)?.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    hbView.mode = b.dataset.v;
+    redraw();
+  });
+  var hbMatches = () => matchesOf("herbaceous", (m) => (m.mode || "multi") === hbView.mode);
+  function hbStats(ms) {
+    const st = perPlayer(ms);
+    for (const s of st) {
+      const ps = s.results.map((r) => r.m.points?.[s.id]).filter(Boolean), raw = s.results.map((r) => r.m.scores?.[s.id]).filter(Boolean);
+      s.player = { id: s.id, name: s.name };
+      s.cat = {};
+      s.catBest = {};
+      for (const c of HB_CATS) {
+        const v = ps.map((p) => +p[c.key] || 0);
+        s.cat[c.key] = kcAvg(v) ?? 0;
+        s.catBest[c.key] = v.length ? Math.max(...v) : 0;
+      }
+      s.kekse = raw.filter((r) => r.keks).length;
+      s.special = raw.reduce((a, r) => a + (r.glas || []).filter((x) => x > 0).length, 0);
+      s.maxTopf = raw.length ? Math.max(...raw.map((r) => +r.topf || 0)) : 0;
+      s.alleVoll = raw.filter((r) => r.topf && r.kasten && r.toepfe && (r.glas || []).length).length;
+      s.ranks = [0, 0, 0, 0, 0, 0];
+      s.totals.forEach((t) => s.ranks[hbRank(t)]++);
+      const last5 = s.totals.slice(-5);
+      s.form = kcAvg(last5);
+      s.strong = HB_CATS.reduce((a, c) => s.cat[c.key] > s.cat[a.key] ? c : a, HB_CATS[0]);
+    }
+    return st;
+  }
+  function hbLine(m, compact = false) {
+    const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9) || (m.teams?.[a] || "").localeCompare(m.teams?.[b] || ""));
+    const solo = m.mode === "solo", tt = m.teamTotals;
+    return `<div class="fh ${compact ? "compact" : ""}">${compact ? `<div class="fh-date">${fmtDate(m.date)} · ${(m.tags || []).map(esc).join(" · ")}</div>` : ""}
+    ${tt ? `<p class="hb-tt"><span>Team A <b>${tt.A}</b></span><span>Team B <b>${tt.B}</b></span></p>` : ""}
+    <ol class="res">${ids.map((id) => `<li class="${(m.winners || []).includes(id) ? "win" : ""}">${hbAvatar({ id }, "mini")}<span class="nm">${esc(playerName(id, m))}${m.teams ? ` <small class="muted">Team ${m.teams[id]}</small>` : ""}</span>${m.scores?.[id]?.keks ? img("hb_keks", "hb-k", "Kräuterkeks") : ""}${solo ? hbRankChip(hbRank(m.totals?.[id] ?? 0)) : ""}<b>${m.totals?.[id] ?? "–"}</b></li>`).join("")}</ol></div>`;
+  }
+  function hbDash(el, ctx) {
+    const ms = hbMatches(), st = hbStats(ms), solo = hbView.mode === "solo";
+    const T = (title, key, fmt, o = {}) => {
+      const r = top(st, key, o);
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(hbg, r.who) : '<span class="muted">noch niemand</span>', o.note || "");
+    };
+    const x = (v) => `${v}×`;
+    const tiles = [
+      T(solo ? "Meiste Solo-Partien" : "Meiste Partien", "games", (v) => v),
+      ...solo ? [] : [T("Meiste Siege", "wins", (v) => v, { filter: (s) => s.wins > 0 }), T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" })],
+      T("Bester Schnitt", "avg", (v) => fmtNum(v)),
+      T("Rekord", "best", (v) => fmtNum(v, 0)),
+      T("Meiste Kräuterkekse", "kekse", x, { filter: (s) => s.kekse > 0 }),
+      T("Spezialkräuter im Glas", "special", (v) => v, { filter: (s) => s.special > 0 }),
+      T("Größter Topf", "maxTopf", (v) => plural(v, "Karte", "Karten"), { filter: (s) => s.maxTopf > 0, note: "gleiche Kräuter" }),
+      ...solo ? [] : [T("Längste Siegesserie", "streak", (v) => plural(v, "Sieg", "Siege"), { filter: (s) => s.streak > 0 })]
+    ];
+    const kings = HB_CATS.map((c) => {
+      const b = st.length ? st.reduce((a, s) => s.cat[c.key] > a.cat[c.key] ? s : a) : null;
+      return b && b.cat[c.key] > 0 ? `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${hbAvatar(b.player, "mini")}${esc(b.name)}</span><b>Ø ${fmtNum(b.cat[c.key])}</b></li>` : "";
+    }).join("");
+    el.innerHTML = `${hbFilter()}${rulesPanel(hbg)}${ms.length ? `<div class="stats-grid">${tiles.join("")}</div>
+    <section class="panel"><h2 class="ribbon">Gefäß-Könige</h2><ul class="kings">${kings}</ul></section>
+    <section class="panel"><h2 class="ribbon">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => hbLine(m, true)).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine ${{ solo: "Solo-Partie", multi: "Partie", team: "Team-Partie" }[hbView.mode]} eingetragen.</p><button class="btn btn-primary" type="button" data-new>Partie eintragen</button></div>`}`;
+    hbBind(el, () => hbDash(el, ctx));
+    $("[data-new]", el)?.addEventListener("click", () => ctx.go("neu"));
+    $("[data-all]", el)?.addEventListener("click", () => ctx.go("verlauf"));
+  }
+  var hbEditing = null;
+  function hbNew(el, ctx) {
+    const e = hbEditing;
+    hbEditing = null;
+    const S = { id: e?.id, created: e?.created, date: e?.date || today(), mode: e?.mode || hbView.mode, expert: !!e?.expert, selected: new Set(e?.players || []), teams: { ...e?.teams || {} }, scores: JSON.parse(JSON.stringify(e?.scores || {})) };
+    const sc = (id) => S.scores[id] ||= hbEmpty();
+    const ids = () => [...S.selected];
+    const nm = (id) => playerName(id, e);
+    const mBtn = (k, ic, t) => `<button class="mode" type="button" data-mode="${k}" aria-pressed="${S.mode === k}">${img(ic, "ico")}<span>${HB_MODES[k]}<small>${t}</small></span></button>`;
+    el.innerHTML = `${rulesPanel(hbg)}
+    <section class="panel" aria-label="Spiel einrichten">${img("splash_green", "deco")}
+      <div class="setup-grid"><label class="field"><span>Gespielt am</span><input type="date" id="hDate" value="${S.date}"></label>
+      <div><span class="field-label">Spielart</span><div class="modes hb-modes">${mBtn("solo", "hb_topf", "allein gespielt")}${mBtn("multi", "hb_kasten", "2–4 Spieler")}${mBtn("team", "hb_toepfe", "2 gegen 2")}</div></div>
+      <div data-exp><span class="field-label">Teamwertung</span>${seg("hbexp", [["0", "Summe"], ["1", "Experte"]], S.expert ? "1" : "0")}<p class="hint">Experte: Es zählt nur der schwächere Partner.</p></div></div>
+    </section>
+    <section class="panel" id="hPick"><div></div></section>
+    <div data-teams></div>
+    <div class="cards" id="hCards"></div>
+    <div class="save-wrap">${img("splash_green", "deco deco-save")}<button class="save" type="button" id="hSave">${img("bee")}${S.id ? "Änderungen speichern" : "Spiel speichern"}</button></div>`;
+    const need = () => ({ solo: [1, 1], multi: [2, 4], team: [4, 4] })[S.mode];
+    function setup() {
+      const [min, max] = need(), old = $("#hPick > div", el), fresh = old.cloneNode(false);
+      while (S.selected.size > max) S.selected.delete([...S.selected].pop());
+      old.replaceWith(fresh);
+      $("[data-exp]", el).hidden = S.mode !== "team";
+      playerPicker(fresh, { game: hbg, selected: S.selected, min, max, single: S.mode === "solo", label: S.mode === "solo" ? "Wer hat gespielt?" : "Wer hat mitgespielt?", onChange: cards });
+      cards();
+    }
+    const row = (id, c, ctl) => `<li class="cat">${img(c.icon, "ci")}<span class="cat-name">${c.name}<small>${c.hint}</small></span><b class="hb-p" data-p="${c.key}">0</b><div class="hb-ctl">${ctl}</div></li>`;
+    function counter(id, c) {
+      const s = sc(id), tab = HB_PTS[c.key];
+      if (c.key === "garten") return `<span class="step"><button type="button" data-d="-1" aria-label="Garten minus 1">−</button><input type="number" inputmode="numeric" min="0" max="${HB_GMAX}" value="${s.garten || ""}" placeholder="0" aria-label="Übrige Kräuter im Garten von ${esc(nm(id))}"><button type="button" data-d="1" aria-label="Garten plus 1">+</button></span>`;
+      return `<div class="hb-nums" role="group" aria-label="${c.name}: ${c.unit}">${tab.map((p, n) => n === 0 || c.key === "kasten" && n === 1 ? "" : `<button type="button" data-k="${c.key}" data-n="${n}" aria-pressed="${s[c.key] === n}" aria-label="${n} ${c.unit}, ${p} Punkte"><b>${n}</b><small>${p}</small></button>`).join("")}</div>`;
+    }
+    function jar(id) {
+      const s = sc(id);
+      return `<div class="hb-jar">${[0, 1, 2].map((i) => {
+        const v = s.glas[i], x = v == null ? null : HB_SPECIAL[v];
+        return x ? `<button type="button" class="hb-slot on" data-slot="${i}" aria-label="${x[1]} entfernen">${img(x[2])}${v ? `<i>+${v}</i>` : ""}</button>` : '<span class="hb-slot"></span>';
+      }).join("")}</div><div class="hb-add">${HB_SPECIAL.map(([v, n, ic]) => `<button type="button" data-add-h="${v}" ${s.glas.length > 2 ? "disabled" : ""} aria-label="${n} ins Glas">${img(ic)}<span>${v ? `${n} +${v}` : "Normal"}</span></button>`).join("")}</div>`;
+    }
+    const keks = (id) => {
+      const s = sc(id), ok = hbFull(s);
+      return `<button type="button" class="hb-keks" data-keks aria-pressed="${s.keks}" ${ok ? "" : "disabled"}>${s.keks ? "Hat den Keks" : ok ? "Keks nehmen" : "1 + 2 + 3 im Glas nötig"}</button>`;
+    };
+    const ctl = (id, c) => c.key === "glas" ? jar(id) : c.key === "keks" ? keks(id) : counter(id, c);
+    function cards() {
+      let list2 = playersByCreated().map((p) => p.id).filter((id) => S.selected.has(id));
+      list2.push(...ids().filter((id) => !list2.includes(id)));
+      if (S.mode === "team") {
+        list2.forEach((id, i) => S.teams[id] ||= i % 2 ? "B" : "A");
+        list2 = list2.sort((a, b) => hbTeamOf(S, a).localeCompare(hbTeamOf(S, b)));
+      }
+      // wieder ausgewählte Spieler dürfen keinen zweiten Keks mitbringen
+      list2.filter((id) => sc(id).keks).slice(1).forEach((id) => sc(id).keks = false);
+      $("#hCards", el).innerHTML = list2.map((id) => {
+        const l = hbLook({ id });
+        return `<article class="pcard" data-id="${id}"><div class="pcard-art">${hbArt(l)}<div class="crown">${img("butterfly")}</div>
+          <div class="pcard-label ribbon">${hbAvatar({ id }, "mini")}${esc(nm(id))}</div><div class="total" aria-label="Summe">${img("total")}<span>0</span></div></div>
+          ${S.mode === "team" ? `<div class="hb-team">${seg("team", [["A", "Team A"], ["B", "Team B"]], hbTeamOf(S, id))}</div>` : ""}
+          <ul class="cats">${HB_CATS.map((c) => row(id, c, ctl(id, c)).replace('class="cat"', `class="cat hb-${c.key}"`)).join("")}</ul>
+          ${S.mode === "solo" ? `<div class="mood"><div class="mood-txt"><small>Dein Rang</small><span class="mt">–</span></div><div class="mood-scale">${HB_RANKS.map(() => "<i></i>").join("")}</div></div>` : ""}</article>`;
+      }).join("") || '<p class="empty">Wähle oben, wer gespielt hat.</p>';
+      refresh();
+    }
+    function refresh() {
+      const R = hbResult(S, ids());
+      $$(".pcard", el).forEach((c) => {
+        const id = c.dataset.id, s = sc(id), p = R.pts[id];
+        HB_CATS.forEach((k) => $(`[data-p="${k.key}"]`, c).textContent = p[k.key]);
+        $$("[data-n]", c).forEach((b) => b.setAttribute("aria-pressed", s[b.dataset.k] === +b.dataset.n));
+        $(".total span", c).textContent = p.summe;
+        c.classList.toggle("leader", p.summe > 0 && R.winners.includes(id));
+        if (S.mode === "solo") {
+          const r = hbRank(p.summe);
+          $(".mt", c).textContent = HB_RANKS[r];
+          $$(".mood-scale i", c).forEach((x, i) => x.style.background = i <= r ? HB_RANK_COL[r] : "");
+        }
+      });
+      $("[data-teams]", el).innerHTML = S.mode === "team" && S.selected.size ? `<section class="panel hb-tt big"><span>Team A <b>${R.team.A.total}</b></span><span>Team B <b>${R.team.B.total}</b></span></section>` : "";
+    }
+    // Den Keks gibt es nur einmal: Der Erste mit 1 + 2 + 3 bekommt ihn, umhängen geht per Tippen
+    function redoJar(id) {
+      const s = sc(id);
+      if (!hbFull(s)) s.keks = false;
+      else if (!ids().some((o) => sc(o).keks)) s.keks = true;
+      redrawJars();
+    }
+    function redrawJars() {
+      $$(".pcard", el).forEach((c) => {
+        $(".hb-glas .hb-ctl", c).innerHTML = jar(c.dataset.id);
+        $(".hb-keks .hb-ctl", c).innerHTML = keks(c.dataset.id);
+      });
+      refresh();
+    }
+    el.addEventListener("click", (ev) => {
+      const t = ev.target, mode = t.closest("[data-mode]");
+      if (mode) {
+        S.mode = mode.dataset.mode;
+        $$("[data-mode]", el).forEach((b) => b.setAttribute("aria-pressed", b === mode));
+        setup();
+        return;
+      }
+      const ex = t.closest('[data-seg="hbexp"] button');
+      if (ex) {
+        S.expert = ex.dataset.v === "1";
+        $$('[data-seg="hbexp"] button', el).forEach((b) => b.setAttribute("aria-pressed", b === ex));
+        return refresh();
+      }
+      if (t.closest("#hSave")) return save();
+      const card3 = t.closest(".pcard");
+      if (!card3) return;
+      const id = card3.dataset.id, s = sc(id), tm = t.closest('[data-seg="team"] button'), n = t.closest("[data-n]"), d = t.closest("[data-d]"), add = t.closest("[data-add-h]"), slot = t.closest("[data-slot]");
+      if (tm) {
+        S.teams[id] = tm.dataset.v;
+        cards();
+      } else if (n) {
+        const v = +n.dataset.n;
+        s[n.dataset.k] = s[n.dataset.k] === v ? 0 : v;
+        refresh();
+      } else if (d) {
+        s.garten = Math.max(0, Math.min(HB_GMAX, (+s.garten || 0) + +d.dataset.d));
+        $(".step input", card3).value = s.garten || "";
+        refresh();
+      } else if (add && s.glas.length < 3) {
+        s.glas.push(+add.dataset.addH);
+        redoJar(id);
+      } else if (slot) {
+        s.glas.splice(+slot.dataset.slot, 1);
+        redoJar(id);
+      } else if (t.closest("[data-keks]") && hbFull(s)) {
+        const on = !s.keks;
+        ids().forEach((o) => sc(o).keks = false);
+        s.keks = on;
+        redrawJars();
+      }
+    });
+    el.addEventListener("input", (ev) => {
+      const i = ev.target.closest(".step input");
+      if (!i) return;
+      sc(i.closest(".pcard").dataset.id).garten = Math.max(0, Math.min(HB_GMAX, parseInt(i.value, 10) || 0));
+      refresh();
+    });
+    async function save() {
+      const P = ids(), [min] = need(), bug = { icon: img("ladybug") };
+      if (P.length < min) return toast({ solo: "Wähle einen Spieler.", multi: "Wähle mindestens zwei Spieler.", team: "Für Teams braucht es vier Spieler." }[S.mode], bug);
+      if (S.mode === "team" && P.filter((id) => hbTeamOf(S, id) === "A").length !== 2) return toast("Jedes Team braucht genau zwei Spieler.", bug);
+      // Hat jemand den Keks behalten, der nicht mehr mitspielt, zählt er hier nicht
+      const R = hbResult(S, P);
+      if (P.every((id) => !R.totals[id])) return toast("Es ist noch nichts eingetragen.", bug);
+      const team = S.mode === "team", tie = !team && R.winners.length === 1 && P.filter((id) => R.totals[id] === R.totals[R.winners[0]]).length > 1;
+      const m = {
+        id: S.id,
+        created: S.created,
+        game: "herbaceous",
+        date: $("#hDate", el).value || today(),
+        mode: S.mode,
+        players: P,
+        scores: Object.fromEntries(P.map((id) => [id, sc(id)])),
+        points: R.pts,
+        totals: R.totals,
+        places: R.places,
+        winners: R.winners,
+        ...team ? { teams: Object.fromEntries(P.map((id) => [id, hbTeamOf(S, id)])), teamTotals: { A: R.team.A.total, B: R.team.B.total }, expert: S.expert } : {},
+        tags: [HB_MODES[S.mode], ...team && S.expert ? ["Expertenwertung"] : [], ...tie ? ["Glas entscheidet"] : []]
+      };
+      const btn = $("#hSave", el);
+      btn.disabled = true;
+      try {
+        await saveMatch(m);
+        fly();
+        const w = S.mode === "solo" ? P : R.winners, best = team ? R.team[hbTeamOf(S, w[0])].total : R.totals[w[0]];
+        toast(`<b>Spiel gespeichert</b>${S.mode === "solo" ? `${esc(nm(P[0]))}: ${best} Punkte – ${HB_RANKS[hbRank(best)]}` : `${esc(w.map(nm).join(" & "))} ${w.length > 1 ? "gewinnen" : "gewinnt"} mit ${best} Punkten${tie ? " dank Einmachglas" : ""}`}`, { icon: img("butterfly") });
+        hbView.mode = S.mode;
+        setTimeout(() => ctx.go("dashboard"), 900);
+      } catch (err) {
+        toast(esc(err.message));
+        btn.disabled = false;
+      }
+    }
+    setup();
+  }
+  function hbStat(el, ctx) {
+    const ms = hbMatches(), solo = hbView.mode === "solo", st = hbStats(ms).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+    if (!ms.length) {
+      el.innerHTML = `${hbFilter()}<div class="empty-state panel"><p>Für diese Auswahl gibt es noch keine Partien.</p></div>`;
+      hbBind(el, () => hbStat(el, ctx));
+      return;
+    }
+    const num = (v) => fmtNum(v);
+    const cols = [{ key: "games", label: "Partien" }, ...solo ? [] : [{ key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }], { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }, ...solo ? [{ key: "worst", label: "Tiefster" }] : [], { key: "kekse", label: "Kekse" }];
+    const max = Object.fromEntries(HB_CATS.map((c) => [c.key, Math.max(...st.map((s) => s.cat[c.key]))]));
+    const table = `<div class="table-wrap"><table class="lb cat-t"><thead><tr><th class="l">Spieler</th>${HB_CATS.map((c) => `<th title="${c.name}">${img(c.icon, "ci")}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${hbAvatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${HB_CATS.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Durchschnittliche Punkte pro Partie. Fett = bester Wert.</p>`;
+    const bar = (l, val, note, digits = 1) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: hbAvatar(s.player, "mini"), note: note ? note(s) : "" })), { digits });
+    const ranks = solo ? `<section class="panel"><h2 class="ribbon">Solo-Ränge</h2><ul class="moods">${st.map((s) => `<li><span class="who">${hbAvatar(s.player, "mini")}${esc(s.name)}</span>${stackBar(s.ranks.map((n, i) => ({ label: HB_RANKS[i], value: n, color: HB_RANK_COL[i] })), { label: `Ränge ${s.name}` })}${hbRankChip(hbRank(s.avg))}</li>`).join("")}</ul>
+      <div class="table-wrap"><table class="lb mood-t"><thead><tr><th class="l">Rang</th><th>Punkte</th></tr></thead><tbody>${HB_RANKS.map((_, i) => `<tr><td class="l">${hbRankChip(i)}</td><td>${hbRankRange(i)}</td></tr>`).join("")}</tbody></table></div></section>` : "";
+    const groups = {};
+    ms.forEach((m) => (groups[m.players.length] ||= []).push(...Object.values(m.totals || {})));
+    const streaks = st.filter((s) => s.streak);
+    const more = `<h3 class="sub-h">Punkte-Verlauf</h3>${trendChart(hbg, ms, (m, id) => m.totals?.[id], { colors: hbColor, label: "Punkte je Partie" })}
+    <h3 class="sub-h">Stärkstes Gefäß</h3><ul class="kings">${st.map((s) => `<li>${img(s.strong.icon, "ci")}<span class="who">${hbAvatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">${s.strong.name}</span><b>Ø ${fmtNum(s.cat[s.strong.key])}</b></li>`).join("")}</ul>
+    <h3 class="sub-h">Gefäß-Rekorde</h3><ul class="kings">${HB_CATS.filter((c) => c.key !== "keks").map((c) => {
+      const b = st.reduce((a, s) => s.catBest[c.key] > a.catBest[c.key] ? s : a);
+      return `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${hbAvatar(b.player, "mini")}${esc(b.name)}</span><b>${b.catBest[c.key]}</b></li>`;
+    }).join("")}</ul>
+    <h3 class="sub-h">Form (Ø der letzten 5 Partien)</h3>${bar(st.filter((s) => s.form != null), (s) => s.form, (s) => `gesamt Ø ${fmtNum(s.avg)}`)}
+    <h3 class="sub-h">Alle vier Gefäße genutzt</h3>${bar(st, (s) => s.alleVoll, (s) => `von ${plural(s.games, "Partie", "Partien")}`, 0)}
+    ${solo ? "" : `${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", 0)}` : ""}`}
+    ${hbView.mode === "multi" ? `<h3 class="sub-h">Ø Punkte nach Spielerzahl</h3>${barChart(Object.entries(groups).sort().map(([n, v]) => ({ label: `${n} Spieler`, value: kcAvg(v), note: plural(v.length / +n, "Partie", "Partien") })))}<h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>` : ""}`;
+    el.innerHTML = `${hbFilter()}${ranks}<section class="panel"><h2 class="ribbon">Rangliste</h2>${leaderboard(hbg, st, cols, { sort: solo ? "avg" : "wins" })}</section>
+    <section class="panel"><h2 class="ribbon">Ø je Gefäß</h2>${table}</section><section class="panel">${details("Mehr Statistiken", more)}</section>`;
+    hbBind(el, () => hbStat(el, ctx));
+    const h = $("#h2h", el);
+    if (h) h2hBlock(h, hbg, ms);
+  }
+  function hbHist(el, ctx) {
+    historyList(el, ctx, { matches: matchesOf("herbaceous"), line: (m) => hbLine(m), onEdit: (m) => {
+      hbEditing = m;
+      ctx.go("neu");
+    } });
+  }
+  var hbg = {
+    id: "herbaceous",
+    name: "Herbaceous",
+    theme: "theme-flori theme-herb",
+    themeColor: "#E3EDD3",
+    dot: "#5B8C3E",
+    logo: () => `<div class="lg-herb">${img("hb_lavendel", "lh1")}${img("hb_minze", "lh2")}${img("hb_safran", "lh3")}<span>Herbaceous</span></div>`,
+    header: () => `<div class="fl-hero">${img("hb_hero", "fl-hero-art")}${img("bee", "fl-hero-bee")}</div>${img("splash_green", "fl-title-splash")}<h1 class="fl-title">Herbaceous</h1><div class="ribbon fl-sub">Punkte aus dem Kräutergarten</div>`,
+    decor: () => `<div class="fl-bg" aria-hidden="true"></div><div class="fl-side l" aria-hidden="true">${img("hb_side_l")}</div><div class="fl-side r" aria-hidden="true">${img("hb_side_r")}</div>`,
+    tabIcon: (t) => img({ dashboard: "hb_s_lavendel", neu: "hb_topf", statistik: "hb_s_safran", verlauf: "hb_s_lorbeer" }[t]),
+    avatar: hbAvatar,
+    colorOf: hbColor,
+    lookEditor: hbLookEditor,
+    winIcon: () => img("butterfly"),
+    tabs: { dashboard: hbDash, neu: hbNew, statistik: hbStat, verlauf: hbHist }
+  };
+  var herbaceous_default = hbg;
 
   // js/games/rounds.js
   function makeRoundsGame(def) {
@@ -5742,7 +6176,7 @@
   var wordle_default = wdg;
 
   // js/games/registry.js
-  var GAMES = [floriferous_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
+  var GAMES = [floriferous_default, herbaceous_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
   var gameById = (id) => GAMES.find((g2) => g2.id === id);
 
   // js/global.js
@@ -5904,7 +6338,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.3";
+  var APP_VERSION = "3.4";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {

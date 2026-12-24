@@ -142,3 +142,60 @@ img.ci { width: 34px; height: 34px; flex: none; }
 .cat-t td.best { font-weight: 700; color: var(--ink); }
 .cat-t td { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ==========================================================
+   Herbaceous – Kräutergarten (baut auf dem Aquarell-Theme auf)
+   ========================================================== */
+body.theme-herb { --accent: #4C7F3A; --accent-soft: #E8EFDC; }
+.theme-herb .fl-bg { filter: hue-rotate(55deg) saturate(.8); }
+.theme-herb .fl-title { color: #3F7434; font-size: clamp(46px, 12.5vw, 80px); }
+.theme-herb .fl-hero { opacity: .96; }
+@media (max-width: 759px) { .theme-herb .fl-hero { width: 205px; height: 205px; top: -14px; right: 0; } .theme-herb .g-top { min-height: 206px; } .theme-herb .fl-title { margin-top: 74px; } }
+.theme-herb .mode[aria-pressed="true"] { background: linear-gradient(180deg, #fff, #EFF6E6); }
+.theme-herb .save { background: #4C7F3A; box-shadow: 0 8px 20px -8px rgba(46, 94, 51, .7); }
+.hb-av { background: color-mix(in srgb, var(--c) 20%, #fff); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, #fff); border-radius: 50%; overflow: hidden; }
+.hb-av img { width: 100%; height: 100%; object-fit: contain; padding: 6%; }
+.av-dot.hb-av { width: 34px; height: 34px; }
+.card-art .hb-ca { right: 13%; bottom: -14%; height: 118%; width: auto; }
+.pcard .hb-ca { right: 17%; bottom: -8%; height: 112%; }
+.hb-modes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.theme-herb [data-exp][hidden] { display: none; }
+.theme-herb .cat { grid-template-columns: 40px 1fr auto; row-gap: 8px; }
+.theme-herb .cat img.ci { width: 40px; height: 40px; object-fit: contain; }
+.theme-herb .cat-name small { display: block; font: 400 13px/1.25 Barlow; letter-spacing: 0; color: var(--muted); }
+.hb-p { font: 700 24px/1 'Barlow Condensed'; min-width: 28px; text-align: right; color: #3F7434; }
+.hb-ctl { grid-column: 1 / -1; }
+.hb-nums { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
+.hb-nums button { border: 1.5px solid var(--line); background: #fff; border-radius: 10px; min-height: 46px; padding: 4px 0; cursor: pointer; color: var(--ink); display: grid; place-content: center; justify-items: center; gap: 2px; }
+.hb-nums b { font: 600 20px/1 'Barlow Condensed'; }
+.hb-nums small { font: 500 12px/1 Barlow; color: var(--muted); }
+.hb-nums button[aria-pressed="true"] { background: #4C7F3A; border-color: #4C7F3A; color: #fff; }
+.hb-nums button[aria-pressed="true"] small { color: #E3EDD3; }
+.hb-garten .hb-ctl, .hb-keks .hb-ctl { grid-column: 3; grid-row: 1; }
+.hb-garten .hb-p, li.hb-keks .hb-p { display: none; }
+.hb-jar { display: flex; gap: 8px; margin-bottom: 8px; }
+.hb-slot { position: relative; flex: 1; height: 58px; border: 1.5px dashed #A9BBA0; border-radius: 12px; background: rgba(207, 230, 230, .28); display: grid; place-items: center; padding: 0; }
+.hb-slot.on { border-style: solid; background: #EAF4F2; cursor: pointer; }
+.hb-slot img { width: 46px; height: 46px; }
+.hb-slot i { position: absolute; right: 5px; top: 5px; font: 700 13px/1 'Barlow Condensed'; background: #4C7F3A; color: #fff; border-radius: 99px; padding: 3px 6px; }
+.hb-add { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.hb-add button { border: 1.5px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; color: var(--ink); padding: 4px 1px 6px; min-height: 58px; font: 600 13px/1.1 'Barlow Condensed'; display: grid; justify-items: center; gap: 2px; }
+.hb-add img { width: 30px; height: 30px; }
+.hb-add button:disabled { opacity: .4; cursor: default; }
+button.hb-keks { border: 1.5px solid #CF9448; background: #FFF7E8; color: #7A4E17; border-radius: 99px; min-height: 40px; padding: 6px 13px; font: 600 15px/1.1 'Barlow Condensed'; cursor: pointer; max-width: 140px; }
+button.hb-keks[aria-pressed="true"] { background: #B97A2C; border-color: #B97A2C; color: #fff; }
+button.hb-keks:disabled { border-color: var(--line); background: none; color: var(--muted); cursor: default; }
+.hb-team { padding: 12px 14px 0; }
+.hb-tt { display: flex; gap: 18px; margin: 0 0 6px; font: 600 15px/1.2 'Barlow Condensed'; color: var(--muted); }
+.hb-tt b { color: var(--ink); font-size: 1.2em; }
+.hb-tt.big { justify-content: space-around; font-size: 20px; margin: 18px 0 0; }
+.hb-tt.big b { font-size: 34px; color: #3F7434; margin-left: 6px; }
+img.hb-k { width: 22px; height: 22px; }
+.hb-looks { flex-wrap: wrap; }
+.mood-chip.hb-r0 { background: #DCE8C6; } .mood-chip.hb-r1 { background: #BFD69B; } .mood-chip.hb-r2 { background: #9CBF72; }
+.mood-chip.hb-r3 { background: #4F7C31; color: #fff; } .mood-chip.hb-r4 { background: #3F7036; color: #fff; } .mood-chip.hb-r5 { background: #2E5E33; color: #fff; }
+.tile-herbaceous .tile-logo { background: linear-gradient(150deg, #EEF4DF, #DDE9CB); }
+.lg-herb { position: relative; width: 100%; height: 100%; }
+.lg-herb img { position: absolute; }
+.lg-herb .lh1 { width: 60%; right: -4%; top: 0; transform: rotate(8deg); } .lg-herb .lh2 { width: 48%; left: -2%; top: 10%; transform: rotate(-10deg); } .lg-herb .lh3 { width: 44%; left: 29%; top: 26%; }
+.lg-herb span { position: absolute; left: 8%; bottom: 8%; font: 700 clamp(20px, 5.6vw, 28px)/1 'Dancing Script'; color: #2F5F2A; text-shadow: 0 1px 0 #fff, 0 0 10px #fff, 0 0 14px #fff; }
