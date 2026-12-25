@@ -879,6 +879,22 @@
       "Gleichstand: Mehr gelegte Tierwürfel gewinnen, sonst teilt ihr euch den Sieg.",
       "Solo: 3 Felder in der Mitte und 3 offene Tierkarten. Nach jedem Zug kommen die 6 übrigen Steine aus dem Spiel. Ohne genommene Tierkarte darfst du eine austauschen. Ziel sind möglichst viele Sonnen."
     ] },
+    voegel: { goal: "Gefährdete Vögel in die eigene Auslage holen, Arten retten und am Ende die meisten Punkte haben.", items: [
+      "Dauer: 8 Runden zu zweit oder zu viert, 9 Runden zu dritt. Jeder startet mit 6 Karten.",
+      "Rundenbeginn: 9 Karten kommen auf den Plan, die Szenariokarte zeigt, welche verdeckt liegen. Dann werden alle Würfel geworfen. Die 2 schwarzen gelten die ganze Runde für alle.",
+      "Dein Zug, Schritt 1: Such dir einen weißen Würfel aus und nutze seinen Vorteil in diesem Zug.",
+      "Schritt 2: Spiel eine Handkarte und nimm dafür 3 Karten vom Plan. Ei, Schnabel und Vogelzug nehmen eine Spalte, Nest, Flug und Feder eine Zeile, Gesang eine Diagonale.",
+      "Genommene Bedrohungen müssen sofort in deine Auslage. Ist die Spalte voll, muss dort ein Vogel weichen.",
+      "Schritt 3: Leg bis zu 2 Vögel von der Hand in deine Auslage. In jede der 7 Wunderspalten passen 3 Karten. Einen Vogel darfst du ersetzen, eine Bedrohung nicht.",
+      "Weiße Würfel: 2 Bonuspunkte nehmen, eine verdeckte Karte ansehen, bis zu 3 Vögel auslegen, zwei Karten auf dem Plan tauschen, eine eigene Bedrohung entfernen oder einen schwarzen Würfel ignorieren.",
+      "Schwarze Würfel: ein bestimmtes Wunder oder rote Vögel dürfen nicht ausgelegt werden, eine Handkarte geht verloren, oder es passiert nichts.",
+      "Gleiche Art, bernsteinfarben: Ab dem zweiten Vogel zählt jeder 7 Punkte.",
+      "Gleiche Art, rot: Zwei Vögel zählen je 8, drei Vögel je 10 Punkte.",
+      "Reihe mit 7 Vögeln, einer je Wunder und keine Bedrohung dabei: eine Medaille für 7 Punkte, höchstens 3.",
+      "Am Ende: sichtbare Zahlen der Vögel, 2 je Bonusplättchen, 7 je Medaille, minus 3 je Bedrohung.",
+      "Sofortsieg: Wer 21 Vögel und keine Bedrohung ausliegen hat, gewinnt auf der Stelle.",
+      "Gleichstand: Die Anleitung sagt dazu nichts. Hier teilt ihr euch den Sieg."
+    ] },
     skyjo: { goal: "Möglichst wenig Punkte sammeln.", items: [
       "Jeder hat 12 verdeckte Karten (3 × 4) und deckt zu Beginn 2 davon auf.",
       "Im Zug: eine Karte vom Stapel oder der Ablage nehmen und gegen eine eigene tauschen. Oder die gezogene Karte abwerfen und dafür eine eigene aufdecken.",
@@ -6619,8 +6635,342 @@
   hmg.tabs = { dashboard: hmDash, neu: hmNeu, statistik: hmStat, verlauf: hmHist };
   var harmonies_default = hmg;
 
+  // js/games/voegel.js
+  // Auslage: 7 Wunderspalten mit je 3 Karten. Eingetragen wird die sichtbare Zahl; Index = Spalte * 3 + Reihe
+  var VG_W = [["gesang", "Gesang"], ["ei", "Ei"], ["schnabel", "Schnabel"], ["zug", "Vogelzug"], ["nest", "Nest"], ["flug", "Flug"], ["feder", "Feder"]];
+  var VG_K = {
+    "4": { p: 4, s: "a", n: "Karte 4, bernsteinfarben" },
+    "5": { p: 5, s: "a", n: "Karte 5, bernsteinfarben" },
+    "6": { p: 6, s: "r", n: "Karte 6, rot" },
+    "7": { p: 7, s: "r", n: "Karte 7, rot" },
+    "7g": { p: 7, s: "g", t: 1, n: "Plättchen 7, grün" },
+    "8": { p: 8, s: "a", t: 1, n: "Plättchen 8, bernsteinfarben" },
+    "10": { p: 10, s: "g", t: 1, n: "Plättchen 10, grün" },
+    x: { p: -3, s: "x", n: "Bedrohung, minus 3" }
+  };
+  var VG_PARTS = [
+    { key: "karten", name: "Vogelkarten", c: "#2E6FA8" },
+    { key: "plaettchen", name: "Karten mit Plättchen", c: "#3E9B57" },
+    { key: "medaillen", name: "Medaillen", c: "#E0A21B" },
+    { key: "bonus", name: "Bonusplättchen", c: "#9A62B5" }
+  ];
+  var vgBlank = () => ({ g: Array(21).fill(null), bonus: 0, med: null });
+  var vgRow = (s, r) => [0, 1, 2, 3, 4, 5, 6].every((c) => s.g[c * 3 + r] && s.g[c * 3 + r] !== "x");
+  var vgAutoMed = (s) => [0, 1, 2].filter((r) => vgRow(s, r)).length;
+  var vgFull = (s) => vgAutoMed(s) === 3;
+  function vgPoints(s) {
+    const v = s.g.filter(Boolean).map((k) => VG_K[k]), sum = (f) => v.filter(f).reduce((a, k) => a + k.p, 0);
+    const p = { karten: sum((k) => k.s !== "x" && !k.t), plaettchen: sum((k) => k.t), medaillen: 7 * (s.med ?? vgAutoMed(s)), bonus: 2 * s.bonus, bedrohung: sum((k) => k.s === "x") || 0 };
+    p.summe = p.karten + p.plaettchen + p.medaillen + p.bonus + p.bedrohung;
+    return p;
+  }
+  // 21 Vögel ohne Bedrohung gewinnen sofort. Für Gleichstand nennt die Anleitung keine Regel: geteilter Sieg
+  function vgResult(d) {
+    const pts = Object.fromEntries(d.players.map((id) => [id, vgPoints(d.s[id])]));
+    const totals = Object.fromEntries(d.players.map((id) => [id, pts[id].summe]));
+    const full = d.players.filter((id) => vgFull(d.s[id])), val = (id) => totals[id] + (full.includes(id) ? 1e4 : 0);
+    return { pts, totals, full, places: Object.fromEntries(d.players.map((id) => [id, 1 + d.players.filter((o) => val(o) > val(id)).length])) };
+  }
+  // ---- Zeichnungen ----
+  var VG_COL = { r: ["#D9432F", "#A32C1D", "#FFE0D4"], a: ["#F2AC1E", "#BE7A08", "#FFF1C9"], g: ["#46A45C", "#2B7340", "#DFF3DD"] };
+  function vgBird([b, w, l], o = {}, flip = false) {
+    const beak = { l: "M14 23L-1 28L14 28Z", d: "M14 21L5 25L7 31L14 28Z", s: "M14 23L6 26L14 29Z" }[o.beak || "s"];
+    const tail = { l: "M44 34L63 57L55 60L38 46Z", f: "M44 36L62 46L55 49L60 56L40 48Z", s: "M44 36L57 51L49 54L38 46Z", u: "M42 40L57 22L60 33L48 48Z" }[o.tail || "s"];
+    const crest = { h: "M21 13L31 2L30 14Z", m: "M17 14L18 5L22 11L26 4L29 13Z" }[o.crest];
+    return `<g${flip ? ' transform="translate(60 0) scale(-1 1)"' : ""}><path d="M26 49V57M32 49V57" stroke="#14213D" stroke-width="2.2" stroke-linecap="round"/><path d="${tail}" fill="${w}"/>${crest ? `<path d="${crest}" fill="${w}"/>` : ""}<path d="M12 25C12 14 20 9 28 11C38 14 50 28 51 41C48 49 40 53 30 53C18 53 12 40 12 25Z" fill="${b}"/><path d="M12.5 31C18 27 29 34 30 53C19 53 13 43 12.5 31Z" fill="${l}"/><path d="M27 27C38 25 48 34 53 46C41 48 28 44 27 27Z" fill="${w}"/>${o.cap ? `<path d="M12.5 22C13 13 20 9 28 11C31 12 33 14 35 16C29 21 20 23 12.5 22Z" fill="${o.cap}"/>` : ""}<path d="${beak}" fill="${o.bc || "#14213D"}"/><circle cx="20.5" cy="22" r="3.6" fill="#fff"/><circle cx="20" cy="22" r="2.1" fill="#14213D"/></g>`;
+  }
+  var VG_POSE = [{ beak: "s", tail: "u" }, { beak: "s", tail: "s" }, { beak: "l", tail: "s" }, { beak: "s", tail: "f" }, { beak: "d", tail: "s", crest: "m" }, { beak: "d", tail: "l" }, { beak: "s", tail: "l", crest: "h" }];
+  var vgCat = '<path d="M12 57V27L15 12L25 21H36L46 12L49 27V57Z" fill="#2A3350"/><path d="M17 18L18 25L23 22Z M44 18L43 25L38 22Z" fill="#E58E86"/><path d="M18 33Q23 27 28 33Q23 38 18 33ZM33 33Q38 27 43 33Q38 38 33 33Z" fill="#F6D44D"/><path d="M23 30V36M38 30V36" stroke="#14213D" stroke-width="2.2" stroke-linecap="round"/><path d="M28 41H33L30.5 44Z" fill="#E58E86"/><path d="M8 41L20 43M8 48L20 46M53 41L41 43M53 48L41 46" stroke="#AEB8D2" stroke-width="1.3" stroke-linecap="round"/>';
+  var vgPic = (k, col) => k === "x" ? vgCat : vgBird(VG_COL[VG_K[k].s], VG_POSE[col], col % 2 === 1);
+  var vgSym = (k) => `<svg class="vg-sym" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${{
+    gesang: '<path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/>',
+    ei: '<path d="M12 3c4 0 7 6 7 10.500a7 7 0 0 1-14 0C5 9 8 3 12 3Z"/><path d="M9 14h.1M13 11h.1M14 16h.1"/>',
+    schnabel: '<path d="M21 5C13 4 6 8 2 13l19 1"/><path d="M4 14c4 4 10 5 17 4"/><path d="M15 9h.1"/>',
+    zug: '<path d="M3 8l3 2 3-2M9 14l3 2 3-2M15 8l3 2 3-2"/>',
+    nest: '<path d="M3 12c1 6 4 8 9 8s8-2 9-8Z"/><path d="M6 12a3 3.5 0 0 1 6 0M12 12a3 3.5 0 0 1 6 0M7 16h5M13 17h4"/>',
+    flug: '<path d="M12 18C10 11 7 8 2 8c1 4 4 6 7 6M12 18c2-7 5-10 10-10-1 4-4 6-7 6"/>',
+    feder: '<path d="M5 20L15 9"/><path d="M8 17c7 1 12-5 12-13C12 4 6 9 8 17Z"/>'
+  }[k]}</svg>`;
+  // Drei Leitungen mit Vögeln, für Kopfbild, Kachel und Rekord-Auslage
+  function vgWires(g, cls = "", rows = 3) {
+    const W = 470, H = rows * 72 + 12, y = (r) => 66 + r * 72;
+    return `<svg class="vg-wires ${cls}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="M10 0V${H}M460 0V${H}" stroke="#14213D" stroke-width="7"/>${Array.from({ length: rows }, (_, r) => `<path d="M2 ${y(r)}H468" stroke="#14213D" stroke-width="3"/><path d="M10 ${y(r) - 8}v8M460 ${y(r) - 8}v8" stroke="#fff" stroke-width="5"/>`).join("")}${g.map((k, i) => {
+      const c = Math.floor(i / 3), r = i % 3;
+      return k && r < rows ? `<g transform="translate(${22 + c * 62} ${y(r) - 57})">${vgPic(k, c)}</g>` : "";
+    }).join("")}</svg>`;
+  }
+  var VG_DEMO = ["7g", "4", null, "6", "10", "8", "5", null, "10", "7", "8", "5", null, "7g", "6", "4", "x", "10", "8", "6", "4"];
+  // Vögel als Spieler-Symbole
+  var VG_PAL = [
+    ["Rotkehlchen", "#8A6A4F", "#6A4E38", "#E8622C", {}],
+    ["Blaumeise", "#F4D03F", "#3B7DC4", "#FBEBA0", { cap: "#2F6DB5" }],
+    ["Amsel", "#2B2F3A", "#161A24", "#454B5C", { bc: "#F29A1F", tail: "l" }],
+    ["Grünfink", "#7FA63A", "#567A22", "#D9E08A", { beak: "d", bc: "#E3B08F" }],
+    ["Dompfaff", "#E2604F", "#6D7887", "#F08B7C", { cap: "#1F2430", beak: "d" }],
+    ["Elster", "#1E2A44", "#2F7F8F", "#FFFFFF", { tail: "l", cap: "#1E2A44" }],
+    ["Stieglitz", "#D7B48A", "#E9B61C", "#FFF3DF", { cap: "#C9302C", bc: "#E3B08F" }],
+    ["Star", "#5B4B8A", "#33295A", "#8D7CC0", { beak: "l", bc: "#F2C230" }],
+    ["Spatz", "#B08A63", "#7B5636", "#EADCC6", { cap: "#7C7F86" }],
+    ["Kiebitz", "#2D7A66", "#1C5548", "#FFFFFF", { crest: "h" }],
+    ["Zaunkönig", "#A8622F", "#7C431B", "#E6C49B", { tail: "u" }],
+    ["Bachstelze", "#AAB4BF", "#727E8B", "#FFFFFF", { cap: "#262B36", tail: "l" }]
+  ].map(([n, b, w, l, o], i) => ({ k: `v${i}`, n, v: [b, w, l], o, c: ["#C9501F", "#2F6DB5", "#2B2F3A", "#5F8427", "#D24A3B", "#2A7686", "#C79207", "#5B4B8A", "#8F6B45", "#2D7A66", "#A8622F", "#727E8B"][i] }));
+  var vgFace = (a) => `<svg class="vg-face" viewBox="-4 -2 68 64" aria-hidden="true">${vgBird(a.v, a.o)}</svg>`;
+  var vgg = {
+    id: "voegel",
+    name: "Das Spiel der Vögel",
+    theme: "theme-voegel",
+    themeColor: "#A6DAD5",
+    dot: "#D9432F",
+    avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${vgFace(pickFor("voegel", VG_PAL, p.id))}</span>`,
+    icons: { pal: VG_PAL, current: (p) => pickFor("voegel", VG_PAL, p.id), render: vgFace },
+    colorOf: (id) => pickFor("voegel", VG_PAL, id).c,
+    winIcon: () => vgFace(VG_PAL[0]),
+    logo: () => `<div class="lg-voegel"><i></i>${vgWires(VG_DEMO, "", 2)}<span>Vögel</span></div>`,
+    header: () => `<div class="vg-head"><i></i>${vgWires(VG_DEMO, "", 2)}</div><h1 class="g-title"><small>Das Spiel der</small>Vögel</h1><p class="g-sub">Arten schützen, Wunder sammeln</p>`
+  };
+  var vgnm = (id, m) => playerName(id, m), vgav = (id, size = "mini") => vgg.avatar({ id }, size);
+  var vgBar = (p) => stackBar(VG_PARTS.map((c) => ({ label: c.name, value: Math.round((p[c.key] || 0) * 10) / 10, color: c.c })).filter((x) => x.value > 0), { label: "Punkte nach Herkunft" });
+  var vgLegend = () => `<div class="legend">${VG_PARTS.map((c) => `<span><i style="background:${c.c}"></i>${c.name}</span>`).join("")}</div>`;
+  var vgRounds = (n) => n === 3 ? 9 : 8;
+  function vgNeu(el, ctx) {
+    const d = draft.get("voegel");
+    if (d) return d.phase === "runden" ? vgRunden(el, ctx, d) : vgPad(el, ctx, d);
+    const sel = /* @__PURE__ */ new Set();
+    el.innerHTML = `${rulesPanel(vgg)}<section class="panel"><label class="field"><span>Gespielt am</span><input type="date" id="vDate" value="${today()}"></label>
+      <div id="vPick" class="kpick"></div><p class="hint" id="vOrder"></p>
+      <div class="vg-start"><button class="btn btn-primary" type="button" data-go="punkte">Punkte zählen</button><button class="btn btn-ghost" type="button" data-go="runden">Runden mitzählen</button></div></section>`;
+    const chk = () => {
+      $$("[data-go]", el).forEach((b) => b.disabled = sel.size < 2);
+      $("#vOrder", el).textContent = sel.size > 1 ? `Reihenfolge: ${[...sel].map((id) => vgnm(id)).join(", ")} · ${vgRounds(sel.size)} Runden` : "Tippt euch in Sitzreihenfolge an, der Startspieler zuerst.";
+    };
+    playerPicker($("#vPick", el), { game: vgg, selected: sel, min: 2, max: 4, label: "Wer spielt mit?", onChange: chk });
+    chk();
+    $$("[data-go]", el).forEach((b) => b.onclick = () => {
+      const players = [...sel];
+      draft.set("voegel", { date: $("#vDate", el).value || today(), phase: b.dataset.go, round: 1, players, cur: players[0], cell: 0, s: Object.fromEntries(players.map((id) => [id, vgBlank()])) });
+      ctx.rerender();
+    });
+  }
+  var vgOff = (el) => el.onclick = null;
+  async function vgCancel(el, ctx, d) {
+    if (!await confirmBox(d.id ? "Bearbeiten abbrechen? Die gespeicherte Partie bleibt, wie sie war." : "Diese Partie verwerfen?", { ok: d.id ? "Abbrechen" : "Verwerfen", danger: !d.id })) return;
+    draft.clear("voegel");
+    vgOff(el);
+    ctx.rerender();
+  }
+  function vgRunden(el, ctx, d) {
+    const n = vgRounds(d.players.length), draw = () => {
+      const k = (d.round - 1) % d.players.length, order = [...d.players.slice(k), ...d.players.slice(0, k)], last = d.round >= n;
+      el.innerHTML = `${rulesPanel(vgg)}<section class="panel vg-round"><p class="vg-rn">Runde <b>${d.round}</b> von ${n}</p><div class="vg-dots" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < d.round ? "on" : ""}"></i>`).join("")}</div>
+      <ol class="vg-order">${order.map((id, i) => `<li>${vgav(id, "dot")}<span>${esc(vgnm(id))}${i ? "" : "<small>beginnt und würfelt</small>"}</span></li>`).join("")}</ol>
+      ${d.round === 7 ? '<p class="hint">Vor dieser Runde: die abgelegten Szenariokarten neu mischen.</p>' : last ? '<p class="hint">Das ist die letzte Runde.</p>' : ""}
+      <div class="live-actions"><button class="btn btn-ghost" type="button" data-back ${d.round < 2 ? "disabled" : ""}>Zurück</button><button class="btn btn-primary" type="button" data-fwd>${last ? "Zur Wertung" : `Weiter zu Runde ${d.round + 1}`}</button></div></section>
+      <div class="live-actions"><button class="btn btn-ghost" type="button" data-cancel>Verwerfen</button>${last ? "" : '<button class="btn btn-ghost" type="button" data-score>Schon werten (Auslage voll)</button>'}</div>`;
+    };
+    el.onclick = (e) => {
+      const q = (a) => e.target.closest(`[data-${a}]`);
+      if (q("cancel")) return vgCancel(el, ctx, d);
+      if (q("score") || q("fwd") && d.round >= n) {
+        d.phase = "punkte";
+        draft.set("voegel", d);
+        vgOff(el);
+        return ctx.rerender();
+      }
+      if (q("fwd")) d.round++;
+      else if (q("back")) d.round = Math.max(1, d.round - 1);
+      else return;
+      draft.set("voegel", d);
+      draw();
+    };
+    draw();
+  }
+  // Plättchen liegen immer auf zwei oder drei gleichen Vögeln, also passt die Anzahl je Spalte nur in bestimmten Fällen
+  function vgOdd(s) {
+    return VG_W.filter((_, c) => {
+      const v = s.g.slice(c * 3, c * 3 + 3), n = (k) => v.filter((x) => x === k).length;
+      return n("7g") === 1 || n("8") === 1 || n("8") === 3 || n("10") % 3 !== 0;
+    }).map(([, n]) => n);
+  }
+  function vgPad(el, ctx, d) {
+    const s = () => d.s[d.cur], keep = () => draft.set("voegel", d);
+    const key = (k, t, cls = "") => `<button type="button" class="vg-key ${cls}" data-k="${k}" aria-label="${VG_K[k]?.n || "Feld leer"}">${t}</button>`;
+    function draw() {
+      const x = s(), R = vgResult(d), p = R.pts[d.cur], auto = vgAutoMed(x), med = x.med ?? auto, odd = vgOdd(x), i = d.players.indexOf(d.cur), next = d.players[i + 1], y = window.scrollY;
+      const cnt = (k, v, name, note, lo, hi) => `<div class="hm-cnt"><span class="hm-cl">${name}<small>${note}</small></span><span class="hm-step"><button type="button" data-c="${k}" data-d="-1" aria-label="${name} weniger" ${v <= lo ? "disabled" : ""}>−</button><output>${v}</output><button type="button" data-c="${k}" data-d="1" aria-label="${name} mehr" ${v >= hi ? "disabled" : ""}>+</button></span></div>`;
+      const cc = Math.floor(d.cell / 3), cr = d.cell % 3;
+      el.innerHTML = `<div class="hm-who" role="group" aria-label="Spieler">${d.players.map((id) => `<button type="button" data-p="${id}" aria-pressed="${id === d.cur}" class="${R.places[id] === 1 && R.totals[id] > 0 ? "lead" : ""}">${vgav(id, "dot")}<span>${esc(vgnm(id))}</span><b>${R.totals[id]}</b></button>`).join("")}</div>
+      <section class="panel vg-board"><header><h2 class="panel-title">Auslage von ${esc(vgnm(d.cur))}</h2><b class="vg-sum">${p.summe}</b></header>
+        <div class="vg-cols" aria-hidden="true">${VG_W.map(([k, n], c) => `<span class="${c === cc ? "on" : ""}">${vgSym(k)}<small>${n}</small></span>`).join("")}</div>
+        ${[0, 1, 2].map((r) => `<div class="vg-line ${vgRow(x, r) ? "full" : ""}">${VG_W.map(([, n], c) => {
+        const j = c * 3 + r, k = x.g[j], K = VG_K[k];
+        return `<button type="button" class="vg-cell ${K ? `s-${K.s} ${K.t ? "t" : ""}` : ""}" data-cell="${j}" aria-pressed="${j === d.cell}" aria-label="${n}, Karte ${r + 1}: ${K ? K.n : "leer"}">${K ? `<svg viewBox="-3 0 67 60" aria-hidden="true">${vgPic(k, c)}</svg><b>${k === "x" ? "−3" : K.p}</b>` : ""}</button>`;
+      }).join("")}</div>`).join("")}
+        <p class="vg-now">${VG_W[cc][1]}, Karte ${cr + 1}: Welche Zahl siehst du?</p>
+        <div class="vg-keys"><div><small>Karte</small><span>${key("4", "4", "s-a")}${key("5", "5", "s-a")}${key("6", "6", "s-r")}${key("7", "7", "s-r")}</span></div><div><small>Plättchen</small><span>${key("7g", "7", "s-g t")}${key("8", "8", "s-a t")}${key("10", "10", "s-g t")}</span></div><div class="vg-k3"><span>${key("x", "Bedrohung −3", "s-x")}${key("", "Leer")}</span></div></div>
+        ${odd.length ? `<p class="vg-warn">Bitte prüfen: Bei ${odd.join(", ")} passt die Zahl der Plättchen nicht zu einem Paar oder Drilling.</p>` : ""}
+        ${vgFull(x) ? '<p class="vg-win">21 Vögel ohne Bedrohung: Das ist der sofortige Sieg!</p>' : ""}</section>
+      <section class="panel vg-extra">${cnt("med", med, "Artenschutzmedaillen", x.med != null && x.med !== auto ? `je 7 Punkte, laut Auslage ${auto}` : "je 7 Punkte, aus vollen Reihen erkannt", 0, 3)}${cnt("bonus", x.bonus, "Bonusplättchen", "je 2 Punkte", 0, 24)}
+        <dl class="vg-calc"><div><dt>Vögel</dt><dd>${p.karten + p.plaettchen}</dd></div><div><dt>Medaillen</dt><dd>${p.medaillen}</dd></div><div><dt>Bonus</dt><dd>${p.bonus}</dd></div><div><dt>Bedrohung</dt><dd>${p.bedrohung ? `−${-p.bedrohung}` : 0}</dd></div></dl></section>
+      <div class="live-actions"><button class="btn btn-ghost" type="button" data-cancel>${d.id ? "Bearbeiten abbrechen" : "Verwerfen"}</button>${next ? `${d.id ? '<button class="btn btn-ghost" type="button" data-finish>Speichern</button>' : ""}<button class="btn btn-primary" type="button" data-next="${next}">Weiter: ${esc(vgnm(next))}</button>` : `<button class="btn btn-primary" type="button" data-finish>${d.id ? "Änderungen speichern" : "Spiel speichern"}</button>`}</div>`;
+      window.scrollTo(0, y);
+    }
+    el.onclick = (e) => {
+      const q = (a) => e.target.closest(`[data-${a}]`), x = s();
+      let b, focus = "";
+      if (q("cancel")) return vgCancel(el, ctx, d);
+      if (b = q("finish")) return finish(b);
+      if (b = q("cell")) {
+        d.cell = +b.dataset.cell;
+        focus = `[data-cell="${d.cell}"]`;
+      } else if (b = q("k")) {
+        x.g[d.cell] = b.dataset.k || null;
+        d.cell = Math.min(20, d.cell + 1);
+        focus = `[data-k="${b.dataset.k}"]`;
+      } else if (b = q("c")) {
+        const dv = +b.dataset.d;
+        if (b.dataset.c === "med") {
+          x.med = Math.max(0, Math.min(3, (x.med ?? vgAutoMed(x)) + dv));
+          if (x.med === vgAutoMed(x)) x.med = null;
+        } else x.bonus = Math.max(0, Math.min(24, x.bonus + dv));
+        focus = `[data-c="${b.dataset.c}"][data-d="${dv}"]`;
+      } else if ((b = q("p")) || (b = q("next"))) {
+        d.cur = b.dataset.p || b.dataset.next;
+        const free = d.s[d.cur].g.findIndex((k) => !k);
+        d.cell = free < 0 ? 0 : free;
+        focus = `[data-p="${d.cur}"]`;
+        if (b.dataset.next) setTimeout(() => $(".hm-who", el)?.scrollIntoView({ block: "start" }));
+      } else return;
+      keep();
+      draw();
+      $(focus, el)?.focus({ preventScroll: true });
+    };
+    async function finish(btn) {
+      const none = d.players.filter((id) => d.s[id].g.every((k) => !k)), R = vgResult(d);
+      if (none.length) {
+        d.cur = none[0];
+        d.cell = 0;
+        draw();
+        return toast(`Für ${esc(none.map((id) => vgnm(id)).join(", "))} ist noch nichts eingetragen.`);
+      }
+      if (R.full.length > 1) return toast("Zwei volle Auslagen ohne Bedrohung sind nicht möglich. Bitte prüfen.");
+      const winners = d.players.filter((id) => R.places[id] === 1), full = R.full.length > 0;
+      const m = {
+        ...d.id ? { id: d.id, created: d.created } : {},
+        game: "voegel",
+        date: d.date,
+        players: d.players,
+        scores: d.s,
+        points: R.pts,
+        totals: R.totals,
+        places: R.places,
+        winners,
+        full,
+        tags: [plural(d.players.length, "Spieler", "Spieler"), ...full ? ["Sofortsieg"] : [], ...winners.length > 1 ? ["Geteilter Sieg"] : []]
+      };
+      btn.disabled = true;
+      try {
+        await saveMatch(m);
+        draft.clear("voegel");
+        vgOff(el);
+        toast(`<b>Gespeichert</b>${esc(winners.map((id) => vgnm(id)).join(" & "))} ${winners.length > 1 ? "gewinnen" : "gewinnt"} ${full ? "sofort mit voller Auslage" : `mit ${R.totals[winners[0]]} Punkten`}.`, { icon: vgav(winners[0], "big") });
+        ctx.go("dashboard");
+      } catch (err) {
+        toast(esc(err.message));
+        btn.disabled = false;
+      }
+    }
+    draw();
+  }
+  var vgList = () => matchesOf("voegel");
+  function vgStats(ms) {
+    const st = perPlayer(ms);
+    for (const s of st) {
+      const P = s.results.map((r) => r.m.points?.[s.id]).filter(Boolean), raw = s.results.map((r) => r.m.scores?.[s.id]).filter((x) => x?.g);
+      const count = (f) => raw.reduce((a, x) => a + x.g.filter(f).length, 0);
+      s.cat = Object.fromEntries([...VG_PARTS.map((c) => c.key), "bedrohung"].map((k) => [k, kcAvg(P.map((p) => p[k] || 0)) ?? 0]));
+      s.col = VG_W.map((_, c) => kcAvg(raw.map((x) => x.g.slice(c * 3, c * 3 + 3).reduce((a, k) => a + (k ? VG_K[k].p : 0), 0))) ?? 0);
+      s.trios = Math.round(count((k) => k === "10") / 3);
+      s.protect = count((k) => VG_K[k]?.t);
+      s.threats = count((k) => k === "x");
+      s.threatAvg = raw.length ? s.threats / raw.length : null;
+      s.medals = P.reduce((a, p) => a + p.medaillen / 7, 0);
+      s.birds = kcAvg(raw.map((x) => x.g.filter((k) => k && k !== "x").length));
+      s.clean = raw.filter((x) => !x.g.includes("x")).length;
+      s.fulls = raw.filter(vgFull).length;
+    }
+    return st;
+  }
+  function vgLine(m) {
+    const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9));
+    return `<ol class="res hm-res">${ids.map((id) => {
+      const p = m.points?.[id];
+      return `<li class="${(m.winners || []).includes(id) ? "win" : ""}">${vgav(id)}<span class="nm">${esc(vgnm(id, m))}</span>${p?.bedrohung ? `<small class="vg-neg">Bedrohung −${-p.bedrohung}</small>` : ""}<b>${m.totals?.[id] ?? "–"}</b>${p ? vgBar(p) : ""}</li>`;
+    }).join("")}</ol>`;
+  }
+  function vgDash(el, ctx) {
+    const ms = vgList(), st = vgStats(ms), d = draft.get("voegel");
+    const T = (title, k, fmt, o = {}) => {
+      const r = top(st, k, o);
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(vgg, r.who) : '<span class="muted">noch niemand</span>', o.note || "");
+    };
+    const pos = (k) => ({ filter: (s) => s[k] > 0 });
+    let rec = null;
+    ms.forEach((m) => m.players.forEach((id) => {
+      if (m.scores?.[id]?.g && (!rec || m.totals[id] > rec.t)) rec = { t: m.totals[id], id, m };
+    }));
+    el.innerHTML = `${rulesPanel(vgg)}${d ? `<section class="panel hm-run"><span>${d.id ? "Eine Partie wird gerade bearbeitet." : d.phase === "runden" ? `Es läuft Runde ${d.round} von ${vgRounds(d.players.length)}.` : "Angefangene Wertung"}</span><button class="btn btn-primary sm" type="button" data-new>Weiter</button></section>` : ""}
+    ${ms.length ? `<section class="panel vg-rec"><h2 class="panel-title">Beste Auslage</h2>${vgWires(rec.m.scores[rec.id].g)}<p>${vgav(rec.id, "dot")}<span><b>${rec.t} Punkte</b> von ${esc(vgnm(rec.id, rec.m))}<small>${fmtDate(rec.m.date)}</small></span></p></section>
+    <div class="stats-grid">${[
+      T("Meiste Siege", "wins", (v) => v, pos("wins")),
+      T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" }),
+      T("Bester Schnitt", "avg", (v) => fmtNum(v)),
+      T("Meiste Drillinge", "trios", (v) => v, { ...pos("trios"), note: "rote Art dreimal gerettet" }),
+      T("Artenschützer", "protect", (v) => plural(v, "Vogel", "Vögel"), { ...pos("protect"), note: "mit Punkteplättchen aufgewertet" }),
+      T("Meiste Medaillen", "medals", (v) => v, pos("medals")),
+      T("Pechvogel", "threatAvg", (v) => `Ø ${fmtNum(v)}`, { ...pos("threatAvg"), note: "Bedrohungen je Partie" }),
+      T("Ohne Bedrohung", "clean", (v) => `${v}×`, { ...pos("clean"), note: "Partien ganz ohne" })
+    ].join("")}</div>
+    <section class="panel"><h2 class="panel-title">Woher kommen die Punkte?</h2><ul class="hm-mix">${[...st].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${vgav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${vgBar(s.cat)}</li>`).join("")}</ul>${vgLegend()}</section>
+    <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => `<div class="mini-hist"><span class="hist-date">${[fmtDate(m.date), ...(m.tags || []).slice(1).map(esc)].join(" · ")}</span>${vgLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine Partie eingetragen.</p>${d ? "" : '<button class="btn btn-primary" type="button" data-new>Partie eintragen</button>'}</div>`}`;
+    $$("[data-new]", el).forEach((b) => b.onclick = () => ctx.go("neu"));
+    if (ms.length) $("[data-all]", el).onclick = () => ctx.go("verlauf");
+  }
+  function vgStat(el) {
+    const ms = vgList(), st = vgStats(ms).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+    if (!ms.length) return void (el.innerHTML = '<div class="empty-state panel"><p>Noch keine Partien.</p></div>');
+    const num = (v) => fmtNum(v);
+    const cols = [{ key: "games", label: "Partien" }, { key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }];
+    const mx = VG_W.map((_, c) => Math.max(...st.map((s) => s.col[c])));
+    const bar = (l, val, note, o = {}) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: vgav(s.id), color: vgg.colorOf(s.id), note: note ? note(s) : "" })), { digits: 1, ...o });
+    const groups = {}, streaks = st.filter((s) => s.streak), full = st.filter((s) => s.fulls);
+    ms.forEach((m) => (groups[m.players.length] ||= []).push(...Object.values(m.totals || {})));
+    const more = `<h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(vgg, ms, (m, id) => m.totals?.[id], { colors: (id) => vgg.colorOf(id), label: "Punkte" })}
+      <h3 class="sub-h">Vögel in der Auslage (Ø von 21)</h3>${bar(st, (s) => s.birds ?? 0, null, { max: 21 })}
+      <h3 class="sub-h">Bedrohungen je Partie (Ø)</h3>${bar(st, (s) => s.threatAvg ?? 0, (s) => `${s.threats} insgesamt`)}
+      <h3 class="sub-h">Aufgewertete Vögel</h3>${bar(st, (s) => s.protect, (s) => plural(s.trios, "Drilling", "Drillinge"), { digits: 0 })}
+      <h3 class="sub-h">Artenschutzmedaillen</h3>${bar(st, (s) => s.medals, null, { digits: 0 })}
+      ${full.length ? `<h3 class="sub-h">Volle Auslage ohne Bedrohung</h3>${bar(full, (s) => s.fulls, null, { digits: 0 })}` : ""}
+      ${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", { digits: 0 })}` : ""}
+      <h3 class="sub-h">Ø Punkte nach Spielerzahl</h3>${barChart(Object.entries(groups).sort().map(([n, v]) => ({ label: `${n} Spieler`, value: kcAvg(v), note: plural(v.length / +n, "Partie", "Partien") })))}
+      <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
+    el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(vgg, st, cols, { sort: "wins" })}</section>
+    <section class="panel"><h2 class="panel-title">Ø Punkte je Wunder</h2><div class="table-wrap"><table class="lb cat-t vg-t"><thead><tr><th class="l">Spieler</th>${VG_W.map(([k, n]) => `<th title="${n}">${vgSym(k)}<span class="sr">${n}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${vgav(s.id)}<span class="nm">${esc(s.name)}</span></td>${s.col.map((v, c) => `<td class="${mx[c] > 0 && v === mx[c] ? "best" : ""}">${fmtNum(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Von links: ${VG_W.map((w) => w[1]).join(", ")}. Fett = bester Wert.</p></section>
+    <section class="panel">${details("Mehr Statistiken", more)}</section>`;
+    h2hBlock($("#h2h", el), vgg, ms);
+  }
+  function vgHist(el, ctx) {
+    historyList(el, ctx, { matches: vgList(), line: vgLine, onEdit: async (m) => {
+      if (draft.get("voegel") && !await confirmBox("Es gibt noch eine angefangene Partie. Verwerfen und diese bearbeiten?", { ok: "Verwerfen", danger: true })) return;
+      draft.set("voegel", { id: m.id, created: m.created, date: m.date, phase: "punkte", players: m.players, cur: m.players[0], cell: 0, s: JSON.parse(JSON.stringify(Object.fromEntries(m.players.map((id) => [id, { ...vgBlank(), ...m.scores?.[id] || {} }])))) });
+      ctx.go("neu");
+    } });
+  }
+  vgg.tabs = { dashboard: vgDash, neu: vgNeu, statistik: vgStat, verlauf: vgHist };
+  var voegel_default = vgg;
+
   // js/games/registry.js
-  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
+  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, voegel_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
   var gameById = (id) => GAMES.find((g2) => g2.id === id);
 
   // js/global.js
@@ -6782,7 +7132,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.5";
+  var APP_VERSION = "3.6";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
