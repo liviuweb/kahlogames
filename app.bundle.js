@@ -836,9 +836,9 @@
 
   // js/games/rules.js
   var RULES = {
-    duell: { goal: "In 6 Runden mit je 3 Fragen mehr Punkte holen als der andere.", items: [
+    duell: { goal: "In 3 oder 6 Runden mit je 3 Fragen mehr Punkte holen als der andere.", items: [
       "Gespielt wird online in der App Kahlo-Duell, abwechselnd und wann ihr wollt. Fertige Duelle erscheinen von selbst hier.",
-      "Wer eine Runde eröffnet, wählt einen von 3 Planeten, jeder steht für eine von 40 Kategorien. Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
+      "Wer eine Runde eröffnet, wählt eine von 3 Kategorien (40 gibt es insgesamt). Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
       "Bei gleicher Punktzahl endet das Duell unentschieden. Wer aufgibt, verliert.",
       "Training gegen den Computer wird nicht eingetragen."
     ] },
@@ -6998,17 +6998,17 @@
   // Kahlo-Duell läuft in der eigenen Online-App. Hier werden nur fertige Duelle ausgewertet.
   var DU_CATS = { geo: "Erdkunde", his: "Geschichte", tie: "Tiere", nat: "Pflanzen & Natur", all: "Weltall", kor: "Körper & Gesundheit", phy: "Physik & Chemie", mat: "Zahlen & Logik", tec: "Technik & Erfindungen", com: "Computer & Internet", mus: "Musik", fil: "Film", ser: "Serien & TV", buc: "Bücher & Literatur", kun: "Kunst & Architektur", spo: "Sport", ess: "Essen & Trinken", spr: "Sprache & Wörter", myt: "Mythen & Sagen", bre: "Brett- & Kartenspiele", vid: "Videospiele", deu: "Deutschland", rei: "Reisen & Sehenswertes", mob: "Autos & Verkehr", wir: "Marken & Wirtschaft", fes: "Feste & Bräuche", ant: "Antike", mit: "Mittelalter", hau: "Hauptstädte", mee: "Meere & Ozeane", urz: "Urzeit & Dinosaurier", rel: "Religionen", pol: "Politik & Staat", phi: "Philosophie & Psychologie", fre: "Fremdwörter", the: "Theater, Oper & Tanz", mod: "Mode & Design", ent: "Entdecker & Abenteuer", kue: "Küchen der Welt", fus: "Fußball" };
   var duLink = (label, cls = "") => `<a class="tq-online ${cls}" href="https://liviuweb.github.io/kahlo-duell/" target="_blank" rel="noopener">${label}${tqIco}</a>`;
-  var duRope = (cls = "") => `<svg class="du-rope ${cls}" viewBox="0 0 120 84" aria-hidden="true"><g fill="#fff"><circle cx="14" cy="16" r="1.4"/><circle cx="104" cy="22" r="1.8"/><circle cx="96" cy="72" r="1.3"/><circle cx="24" cy="70" r="1.6"/></g><circle cx="60" cy="50" r="25" fill="#FF7D6E"/><circle cx="51" cy="44" r="6" fill="#FFA698"/><circle cx="68" cy="62" r="5" fill="#DC5648"/><path d="M60 28V7" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M61 7L80 13L61 20Z" fill="#FFCF5C"/><path d="M29 63Q60 70 93 36" fill="none" stroke="#63CFFF" stroke-width="6" stroke-linecap="round"/></svg>`;
+  var duRope = (cls = "") => `<svg class="du-rope ${cls}" viewBox="6 4 90 80" aria-hidden="true"><g stroke="#18181B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 47Q13 25 32 24Q51 25 50 45Q49 64 31 64Q15 63 14 47Z" fill="#93C5FD"/><path d="M50 58Q50 38 69 37Q88 38 87 58Q86 78 68 77Q51 76 50 58Z" fill="#FDBA74"/><path d="M24 40V43M38 40V43M24 51Q31 58 38 51M62 53V56M76 53V56M61 65Q69 71 77 64" fill="none"/><path d="M57 10L45 27H55L49 41L66 21H55Z" fill="#fff"/></g></svg>`;
   var dug = {
     id: "duell",
     name: "Kahlo-Duell",
     theme: "theme-tq theme-duell",
-    themeColor: "#E9E6FA",
-    dot: "#2A2272",
+    themeColor: "#E0F2FE",
+    dot: "#FDE047",
     avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${tqTile(esc((p.name || playerName(p.id)).trim().charAt(0).toUpperCase()), pickFor("duell", TQ_PAL, p.id).c)}</span>`,
     icons: { pal: TQ_PAL, current: (p) => pickFor("duell", TQ_PAL, p.id), render: (x) => tqTile("D", x.c) },
     colorOf: (id) => pickFor("duell", TQ_PAL, id).c,
-    winIcon: () => tqTile("D", "#2A2272", "toast-tq"),
+    winIcon: () => tqTile("D", "#3B82F6", "toast-tq"),
     logoMark: () => duRope(),
     logo: () => `<div class="lg-du">${duRope()}<span class="nm">Kahlo-Duell</span></div>`,
     header: () => `${duRope("hd")}<h1 class="g-title">Kahlo-Duell</h1><p class="g-sub">Quizduelle zu zweit, online und abwechselnd.</p>${duLink("Duell spielen")}`
@@ -7245,7 +7245,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "4.1";
+  var APP_VERSION = "4.2";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
