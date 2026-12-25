@@ -920,6 +920,33 @@
       "Sofortsieg: Wer 21 Vögel und keine Bedrohung ausliegen hat, gewinnt auf der Stelle.",
       "Gleichstand: Die Anleitung sagt dazu nichts. Hier teilt ihr euch den Sieg."
     ] },
+    schlag: {
+      fluegel: { t: "Flügelschlag", goal: "Nach 4 Runden mit Vögeln, Eiern, Futter und Zielen die meisten Punkte haben.", items: [
+        "Start: 5 Vogelkarten und 5 verschiedene Futtermarker. Für jede behaltene Karte gibst du 1 Futter ab. Von 2 Bonuskarten behältst du 1.",
+        "Die Runden haben 8, 7, 6 und 5 Züge. Je Zug eine Aktion: Vogel spielen, Futter nehmen, Eier legen oder Karten ziehen.",
+        "Nach Futter, Eiern oder Karten aktivierst du die braunen Fähigkeiten dieser Reihe von rechts nach links.",
+        "Rundenziel, grüne Tafel: Platz 1, 2 und 3 bringen in Runde 1 4/1/0, in Runde 2 5/2/1, in Runde 3 6/3/2 und in Runde 4 7/4/3 Punkte. Ohne Zielobjekt gibt es nichts.",
+        "Gleichstand beim Ziel: Die Punkte der belegten Plätze werden addiert, geteilt und abgerundet. Der nächste Platz bleibt leer.",
+        "Rundenziel, blaue Tafel: 1 Punkt je Zielobjekt, höchstens 5.",
+        "Am Ende zählen die Punkte auf Vögeln, Bonuskarten und Rundenzielen. Dazu je 1 Punkt für jedes Ei, jedes gelagerte Futter und jede Karte unter einem Vogel.",
+        "Gleichstand: Mehr ungenutztes Futter gewinnt, sonst teilt ihr euch den Sieg.",
+        "Ozeanien: In jedem Lebensraum bringt der meiste bezahlte Nektar 5, der zweitmeiste 2 Punkte. Bei Gleichstand wird geteilt und abgerundet.",
+        "Asien: Im Duell zu zweit zählt jeder Duellmarker der größten Gruppe 1 Punkt. Zu sechst und siebt gibt es bei Gleichstand volle Punkte.",
+        "Mittel- und Südamerika: Jeder Marker auf der Kolibri-Punktetafel bringt oder kostet die Punkte seiner Reihe."
+      ] },
+      flossen: { t: "Flossenschlag", goal: "Nach 4 Wochen mit Fischen, Eiern, Jungfischen, Schwärmen und Erfolgen die meisten Punkte haben.", items: [
+        "Start: 2 Startfische und 3 Fischkarten, alle offen. Jeder hat 6 Taucher, also 6 Züge je Woche.",
+        "Je Zug spielst du einen Fisch oder tauchst an einer der 3 Tauchstellen und nimmst die Boni der Zonen mit.",
+        "3 Jungfische auf einem Feld werden sofort zu einem Schwarm. Auf jedem Feld darf nur ein Schwarm liegen.",
+        "Wochenerfolge gibt es nach Woche 1 bis 3. Seite A: 1 Punkt je Ei oder Jungfisch, dann 2 je voller Reihe, dann 2 je Schwarm.",
+        "Seite B: Es zählen die ausgelegten Erfolge. Wer die meisten Punkte holt, bekommt 3 dazu, bei Gleichstand alle Beteiligten.",
+        "Am Ende: zuerst alle „Am Spielende“-Fähigkeiten ohne Punkte ausführen, dann werten.",
+        "Punkte: gelbe „Am Spielende“-Fähigkeiten und aufgedruckte Zahlen der sichtbaren Fische. Dazu 1 je Ei, Jungfisch und gefressenem Fisch, 6 je Schwarm.",
+        "Gefressene Fische zählen immer nur 1 Punkt, ihre Zahl und Fähigkeit nicht mehr.",
+        "Gleichstand: Mehr verfügbare Fischkarten gewinnen, sonst teilt ihr euch den Sieg.",
+        "Haie & Riffe: 1 Punkt je Koralle. Ein volles Riff mit 6 Korallen bringt extra: blau 6, violett 8, grün 5."
+      ] }
+    },
     skyjo: { goal: "Möglichst wenig Punkte sammeln.", items: [
       "Jeder hat 12 verdeckte Karten (3 × 4) und deckt zu Beginn 2 davon auf.",
       "Im Zug: eine Karte vom Stapel oder der Ablage nehmen und gegen eine eigene tauschen. Oder die gezogene Karte abwerfen und dafür eine eigene aufdecken.",
@@ -7080,8 +7107,579 @@
   dug.tabs = { dashboard: duDashboard, neu: duNeu, statistik: duStatistik, verlauf: (el, ctx) => historyList(el, ctx, { matches: duAll(), line: duLine, empty: duEmpty() }) };
   var duell_default = dug;
 
+  // js/games/schlag.js
+  // Flügelschlag und Flossenschlag: ein Eintrag, zwei Spiele. Der Umschalter sitzt im Kopf, alles darunter richtet sich danach.
+  var SL_KEY = "kg.schlag.kind";
+  var slView = { kind: "fluegel", mode: "multi" };
+  try {
+    if (localStorage.getItem(SL_KEY) === "flossen") slView.kind = "flossen";
+  } catch {
+  }
+  // Felder einer Zeile: k = Schlüssel, x = Punkte je Stück, min = kleinster Wert
+  var SL = {
+    fluegel: {
+      name: "Flügelschlag",
+      sub: "Vögel anlocken, Eier legen, Futter lagern",
+      dkey: "schlag.fluegel",
+      bot: "Automa",
+      max: 7,
+      goal: "Rundenziele",
+      goal1: "Rundenziel",
+      round: "Runde",
+      rounds: 4,
+      cards: "voegel",
+      pad: 9,
+      tie: "Futtermarker im Vorrat",
+      tieNote: "Gleichstand: Es gewinnt, wer mehr ungenutztes Futter hat.",
+      cats: [
+        { key: "voegel", name: "Vögel", c: "#1F4E79", note: "aufgedruckte Punkte" },
+        { key: "bonus", name: "Bonuskarten", c: "#3B93B5", note: "Punkte laut Karte" },
+        { key: "ziele", name: "Rundenziele", c: "#C8482F" },
+        { key: "eier", name: "Eier", c: "#EE9B2D", note: "je 1 Punkt" },
+        { key: "futter", name: "Gelagertes Futter", c: "#8A5A3B", note: "auf Vogelkarten, je 1 Punkt" },
+        { key: "unter", name: "Karten unter Vögeln", c: "#3F7D58", note: "je 1 Punkt" },
+        { key: "duell", name: "Duellmarker", c: "#45423A", note: "in der größten Gruppe, je 1 Punkt", ext: "duell" },
+        { key: "nektar", name: "Nektar", c: "#D6588F", ext: "oz" },
+        { key: "kolibri", name: "Kolibri-Punktetafel", c: "#6B4E9B", note: "Summe, auch minus möglich", ext: "kolibri", min: -30 }
+      ],
+      ext: { oz: ["Ozeanien", "Nektar: 5 und 2 Punkte je Lebensraum"], kolibri: ["Mittel- und Südamerika", "Kolibri-Punktetafel"], duell: ["Asien: Duellmodus", "Nur zu zweit, mit Duellmarkern"] }
+    },
+    flossen: {
+      name: "Flossenschlag",
+      sub: "Fische entdecken, Jungfische schlüpfen lassen, Schwärme bilden",
+      dkey: "schlag.flossen",
+      bot: "Nautoma",
+      max: 5,
+      goal: "Wochenerfolge",
+      goal1: "Erfolg",
+      round: "Woche",
+      rounds: 3,
+      cards: "fische",
+      pad: 15,
+      tie: "Verfügbare Fischkarten",
+      tieNote: "Gleichstand: Es gewinnt, wer mehr verfügbare Fische hat.",
+      cats: [
+        { key: "erfolge", name: "Wochenerfolge", c: "#7A5CCF" },
+        { key: "ende", name: "„Am Spielende“", c: "#F2B134", note: "Punkte der gelben Fähigkeiten" },
+        { key: "fische", name: "Sichtbare Fische", c: "#12898C", note: "aufgedruckte Punkte" },
+        { key: "eier", name: "Eier", c: "#F2765A", note: "je 1 Punkt" },
+        { key: "jung", name: "Jungfische", c: "#8DBB3C", note: "je 1 Punkt" },
+        { key: "schwarm", name: "Schwärme", c: "#E0386B", note: "je 6 Punkte", x: 6 },
+        { key: "gefressen", name: "Gefressene Fische", c: "#3E6C8F", note: "Karten und Beutefische, je 1 Punkt" },
+        { key: "korallen", name: "Korallen", c: "#C77DBB", ext: "riff" }
+      ],
+      ext: { riff: ["Haie & Riffe", "Korallen und vollständige Riffe"] }
+    }
+  };
+  // Grüne Zieltafel: Punkte für Platz 1 bis 3 je Runde
+  var SL_GREEN = [[4, 1, 0], [5, 2, 1], [6, 3, 2], [7, 4, 3]];
+  var SL_WEEK = [["Eier und Jungfische", 1], ["Volle Reihen mit Fischen", 2], ["Schwärme", 2]];
+  var SL_REEF = [["Blau, links", 6, "#3C6FC9"], ["Violett, Mitte", 8, "#9A62C4"], ["Grün, rechts", 5, "#3F9A5B"]];
+  var SL_HAB = [["Wald", "#3F7D58"], ["Grasland", "#D79A1E"], ["Wasser", "#2F7FB0"]];
+  var slK = () => SL[slView.kind];
+  var slCats = (d) => SL[d.kind].cats.filter((c) => !c.ext || d.ext?.[c.ext]);
+  var slInt = (v) => +v || 0;
+  // Plätze teilen: Punkte der belegten Plätze zusammenzählen, durch die Beteiligten teilen, abrunden
+  var slSplit = (pts, rank, n) => Math.floor(Array.from({ length: n }, (_, i) => pts[rank - 1 + i] || 0).reduce((a, b) => a + b, 0) / n);
+  function slGoalPts(d, r) {
+    const P = d.players, v = (id) => d.z[id]?.[r], out = {};
+    if (d.kind === "fluegel") {
+      for (const id of P) {
+        const x = v(id);
+        if (d.side !== "gruen") out[id] = slInt(x);
+        else if (!x) out[id] = 0;
+        else out[id] = slSplit(SL_GREEN[r], 1 + P.filter((o) => v(o) && v(o) < x).length, P.filter((o) => v(o) === x).length);
+      }
+      return out;
+    }
+    const base = Object.fromEntries(P.map((id) => [id, slInt(v(id)) * (d.side === "A" ? SL_WEEK[r][1] : 1)]));
+    const best = Math.max(...Object.values(base));
+    for (const id of P) out[id] = base[id] + (slPlus(d, base, id, best) ? 3 : 0);
+    return out;
+  }
+  // Seite B: Wer beim Wochenerfolg vorn liegt, bekommt 3 extra (auch mehrere)
+  var slPlus = (d, base, id, best) => d.kind === "flossen" && d.side === "B" && d.mode !== "solo" && best > 0 && base[id] === best;
+  function slNektar(d, h) {
+    const P = d.players, v = (id) => slInt(d.s[id].n?.[h]), out = {};
+    for (const id of P) {
+      const x = v(id), more = P.filter((o) => v(o) > x);
+      if (!x) out[id] = 0;
+      // Zu sechst und siebt (Schwarmmodus): volle Punkte bei Gleichstand, der nächste Platz bleibt frei
+      else if (P.length > 5) out[id] = [5, 2][new Set(more.map(v)).size] || 0;
+      else out[id] = slSplit([5, 2], 1 + more.length, P.filter((o) => v(o) === x).length);
+    }
+    return out;
+  }
+  var slReef = (s) => SL_REEF.reduce((a, [, b], i) => a + slInt(s.k?.[i]) + (slInt(s.k?.[i]) >= 6 ? b : 0), 0);
+  function slCalc(d) {
+    const g2 = Array.from({ length: SL[d.kind].rounds }, (_, r) => slGoalPts(d, r)), nek = d.ext.oz && d.mode !== "solo" ? [0, 1, 2].map((h) => slNektar(d, h)) : null;
+    const pts = {};
+    for (const id of d.players) {
+      const s = d.s[id], p = pts[id] = {};
+      for (const c of slCats(d)) p[c.key] = slInt(s.f[c.key]) * (c.x || 1);
+      p[d.kind === "fluegel" ? "ziele" : "erfolge"] = g2.reduce((a, x) => a + x[id], 0);
+      if (nek) p.nektar = nek.reduce((a, x) => a + x[id], 0);
+      if (d.ext.riff) p.korallen = slReef(s);
+      p.summe = Object.values(p).reduce((a, b) => a + b, 0);
+    }
+    return { pts, goals: g2, nek };
+  }
+  function slResult(d) {
+    const { pts, goals, nek } = slCalc(d), P = d.players, totals = Object.fromEntries(P.map((id) => [id, pts[id].summe]));
+    const best = Math.max(...Object.values(totals)), tied = P.filter((id) => totals[id] === best);
+    const known = P.every((a) => d.s[a].vorrat != null || !P.some((b) => b !== a && totals[a] === totals[b]));
+    const val = (id) => totals[id] * 1e3 + (known ? d.s[id].vorrat || 0 : 0);
+    return { pts, goals, nek, totals, tied, places: Object.fromEntries(P.map((id) => [id, 1 + P.filter((o) => val(o) > val(id)).length])), missing: tied.length > 1 && !known };
+  }
+  // ---- Zeichnungen: Schwungfedern bzw. Flossenstrahlen wachsen mit den Punkten je Bereich ----
+  var slLen = (v) => 46 + 96 * Math.sqrt(Math.min(70, Math.max(0, v)) / 70);
+  function slBird(cats, p) {
+    const n = cats.length, X = 150, Y = 158;
+    const feather = (c, i) => {
+      const L = slLen(p[c.key] || 0), a = -112 + 100 * i / Math.max(1, n - 1), w = 13.5;
+      return `<g transform="translate(${X} ${Y}) rotate(${a.toFixed(1)})"><path d="M8 -4C${L * 0.35} ${-w} ${L * 0.8} ${-w} ${L} -1C${L * 0.9} ${w * 0.9} ${L * 0.4} ${w} 8 5Z" fill="${c.c}" stroke="#1E1B14" stroke-width="1.6" stroke-linejoin="round"/><path d="M${L - 25} ${-w * 0.72}Q${L - 20} 0 ${L - 26} ${w * 0.74}M${L - 34} ${-w * 0.8}Q${L - 29} 0 ${L - 35} ${w * 0.8}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="3.4"/><path d="M12 0H${L - 6}" stroke="#1E1B14" stroke-opacity=".5" stroke-width="1.2"/></g>`;
+    };
+    const covert = [-96, -74, -52, -30, -10].map((a) => `<path transform="translate(${X} ${Y}) rotate(${a})" d="M0 -7C16 -13 34 -11 42 0C34 11 16 13 0 7Z" fill="#FFF7E0" stroke="#1E1B14" stroke-width="1.6"/>`).join("");
+    return `<svg class="sl-art" viewBox="0 0 330 216" aria-hidden="true">
+      <path d="M176 168L268 178L258 190L276 196L188 192Z" fill="#1F4E79" stroke="#1E1B14" stroke-width="1.8" stroke-linejoin="round"/>
+      ${cats.map((c, i) => [c, i]).reverse().map(([c, i]) => feather(c, i)).join("")}
+      <path d="M44 146C58 122 88 124 104 138C130 132 176 144 198 178C172 204 116 208 88 190C66 182 48 168 44 146Z" fill="#FFF7E0" stroke="#1E1B14" stroke-width="1.8"/>
+      <path d="M44 146C56 120 90 122 106 139C96 160 74 166 46 154Z" fill="#1E1B14"/><path d="M47 138L18 146L47 153Z" fill="#E4572E" stroke="#1E1B14" stroke-width="1.6" stroke-linejoin="round"/>
+      <circle cx="64" cy="140" r="5" fill="#fff"/><circle cx="63" cy="140" r="2.5" fill="#1E1B14"/><path d="M84 190Q120 176 176 186Q130 208 84 190Z" fill="#F0B429"/>${covert}</svg>`;
+  }
+  function slFish(cats, p) {
+    const n = cats.length, X = 176, Y = 108, A = cats.map((c, i) => ({ c, L: slLen(p[c.key] || 0), a: (-56 + 112 * i / Math.max(1, n - 1)) * Math.PI / 180 }));
+    const at = (r, a) => `${(X + r * Math.cos(a)).toFixed(1)} ${(Y + r * Math.sin(a)).toFixed(1)}`, h = 56 / Math.max(1, n - 1) * Math.PI / 180;
+    const rays = A.map(({ c, L, a }) => `<path d="M${X - 14} ${Y}L${at(L * 0.8, a - h)}Q${at(L * 1.08, a - h * 0.7)} ${at(L, a)}Q${at(L * 1.08, a + h * 0.7)} ${at(L * 0.8, a + h)}Z" fill="${c.c}" stroke="#061A2B" stroke-width="1.6" stroke-linejoin="round"/><path d="M${at(20, a)}L${at(L * 0.86, a)}" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>`).join("");
+    return `<svg class="sl-art" viewBox="0 0 330 216" aria-hidden="true">${rays}
+      <path d="M84 66C98 26 142 28 164 78Z" fill="#F2765A" stroke="#061A2B" stroke-width="1.8" stroke-linejoin="round"/><path d="M96 150C104 184 132 182 146 142Z" fill="#F2765A" stroke="#061A2B" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M20 112C44 62 118 48 192 100Q198 108 192 116C122 166 50 160 20 112Z" fill="#FFD9A0" stroke="#061A2B" stroke-width="1.8"/>
+      <path d="M86 68Q104 108 88 152Q100 155 112 154Q124 108 108 65Q96 65 86 68ZM136 72Q150 108 138 147Q146 144 156 139Q164 108 154 80Z" fill="#F2765A"/>
+      <circle cx="54" cy="100" r="9" fill="#fff" stroke="#061A2B" stroke-width="1.6"/><circle cx="52" cy="100" r="4.4" fill="#061A2B"/><path d="M22 116Q34 122 42 118" fill="none" stroke="#061A2B" stroke-width="2.2" stroke-linecap="round"/><path d="M70 82Q82 106 70 134" fill="none" stroke="#061A2B" stroke-opacity=".5" stroke-width="2"/></svg>`;
+  }
+  var slArt = (kind, cats, p) => (kind === "fluegel" ? slBird : slFish)(cats, p);
+  var SL_DEMO = { fluegel: { voegel: 50, bonus: 26, ziele: 34, eier: 40, futter: 18, unter: 30 }, flossen: { erfolge: 32, ende: 22, fische: 52, eier: 26, jung: 20, schwarm: 44, gefressen: 28 } };
+  var slDemo = (kind) => slArt(kind, SL[kind].cats.filter((c) => !c.ext), SL_DEMO[kind]);
+  // Spieler-Symbole: eine Farbe je Person, als Vogel oder als Fisch
+  var SL_PAL = [["Blauhäher", "#2C6CA8"], ["Rotkehlchen", "#D1492E"], ["Grünspecht", "#4C8C4A"], ["Goldammer", "#E0A21B"], ["Violett", "#7A55B5"], ["Flamingo", "#E07396"], ["Eisvogel", "#159A9C"], ["Wiedehopf", "#D97B34"], ["Zaunkönig", "#875B3E"], ["Schiefer", "#58656F"], ["Weinrot", "#8E2F4F"], ["Oliv", "#8A8B2E"]].map(([n, c], i) => ({ n, c, i }));
+  function slFace(a, kind = slView.kind) {
+    const lt = `color-mix(in srgb, ${a.c} 28%, #fff)`, v = a.i % 3;
+    if (kind === "flossen") return `<svg class="sl-face" viewBox="0 0 40 40" aria-hidden="true"><path d="M25 20L38 9Q35 20 38 31Z" fill="${lt}" stroke="${a.c}" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 12Q19 2 26 13Z" fill="${lt}" stroke="${a.c}" stroke-width="1.5"/><ellipse cx="16" cy="21" rx="14" ry="10.5" fill="${a.c}"/>${v === 0 ? `<path d="M17 11Q21 21 17 31L22 30Q26 21 22 12Z" fill="${lt}"/>` : v === 1 ? `<path d="M4 25Q16 31 28 24Q22 32 15 31.5Q7 31 4 25Z" fill="${lt}"/>` : [[18, 16], [23, 21], [18, 26]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="${lt}"/>`).join("")}<circle cx="9.5" cy="18.5" r="3.4" fill="#fff"/><circle cx="8.8" cy="18.5" r="1.7" fill="#0B1E2D"/></svg>`;
+    return `<svg class="sl-face" viewBox="0 0 40 40" aria-hidden="true">${v === 0 ? `<path d="M20 12L31 1L29 13Z" fill="${a.c}"/>` : ""}<circle cx="23" cy="21" r="14.5" fill="${a.c}"/>${v === 1 ? `<path d="M10 26Q22 20 37 24Q34 35 23 35.5Q13 35 10 26Z" fill="${lt}"/>` : v === 2 ? `<ellipse cx="18" cy="19" rx="8" ry="6.5" fill="${lt}"/>` : `<path d="M13 31Q23 26 34 31Q29 35.5 23 35.5Q17 35.5 13 31Z" fill="${lt}"/>`}<path d="M10 17L1 22L10.5 25Z" fill="#F0A21F" stroke="#1E1B14" stroke-width="1" stroke-linejoin="round"/><circle cx="17" cy="18" r="3.5" fill="#fff"/><circle cx="16.2" cy="18" r="1.8" fill="#1E1B14"/></svg>`;
+  }
+  var slg = {
+    id: "schlag",
+    name: "Flügel- & Flossenschlag",
+    get theme() {
+      return `theme-schlag sl-${slView.kind}`;
+    },
+    get themeColor() {
+      return slView.kind === "fluegel" ? "#F4C94F" : "#17909A";
+    },
+    dot: "#12898C",
+    avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${slFace(pickFor("schlag", SL_PAL, p.id))}</span>`,
+    icons: { pal: SL_PAL, current: (p) => pickFor("schlag", SL_PAL, p.id), render: (x) => slFace(x) },
+    colorOf: (id) => pickFor("schlag", SL_PAL, id).c,
+    winIcon: () => slFace(SL_PAL[0]),
+    logo: () => `<div class="lg-schlag"><div class="a">${slDemo("fluegel")}</div><div class="b">${slDemo("flossen")}</div><span>Flügel</span><span>Flossen</span></div>`,
+    header: () => `<div class="sl-head">${slDemo(slView.kind)}</div><h1 class="g-title">${slK().name}</h1><p class="g-sub">${slK().sub}</p>
+      <div class="sl-switch" role="group" aria-label="Welches Spiel?">${Object.entries(SL).map(([k, x]) => `<button type="button" data-slkind="${k}" aria-pressed="${k === slView.kind}">${slFace(SL_PAL[k === "fluegel" ? 0 : 7], k)}${x.name}</button>`).join("")}</div>`
+  };
+  if (typeof document !== "undefined") document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-slkind]");
+    if (!b || b.dataset.slkind === slView.kind) return;
+    slView.kind = b.dataset.slkind;
+    try {
+      localStorage.setItem(SL_KEY, slView.kind);
+    } catch {
+    }
+    render();
+  });
+  var slnm = (id, m) => playerName(id, m), slav = (id, size = "mini") => slg.avatar({ id }, size);
+  var slBlank = () => ({ f: {}, n: [], k: [], karten: null, vorrat: null });
+  var slBar = (cats, p) => stackBar(cats.map((c) => ({ label: c.name, value: Math.round((p[c.key] || 0) * 10) / 10, color: c.c })).filter((x) => x.value > 0), { label: "Punkte nach Bereich" });
+  var slLegend = (cats) => `<div class="legend">${cats.map((c) => `<span><i style="background:${c.c}"></i>${c.name}</span>`).join("")}</div>`;
+  var slToggle = (attr, on, title, note) => `<button type="button" class="sl-toggle" ${attr} aria-pressed="${on}"><span>${title}<small>${note}</small></span><i></i></button>`;
+  // ---- Neues Spiel ----
+  function slNeu(el, ctx) {
+    const kind = slView.kind, K = SL[kind], d = draft.get(K.dkey);
+    if (d) return slPad(el, ctx, d);
+    const LK = `kg.${K.dkey}.setup`;
+    let last = {};
+    try {
+      last = JSON.parse(localStorage.getItem(LK)) || {};
+    } catch {
+    }
+    const S = { mode: slView.mode, side: last.side || (kind === "fluegel" ? "gruen" : "A"), ext: { ...last.ext }, sel: new Set() };
+    const sides = kind === "fluegel" ? [["gruen", "Grün", "Platz 1 bis 3 zählt", "#5E9A3C"], ["blau", "Blau", "1 Punkt je Zielobjekt, höchstens 5", "#3B93B5"], ["frei", "Punkte eintippen", "Andere Zieltafel", "#8A5A3B"]] : [["A", "Seite A", "Feste Erfolge", "#12898C"], ["B", "Seite B", "Wechselnde Erfolge, 3 extra für die Besten", "#7A5CCF"]];
+    const draw = () => {
+      const solo = S.mode === "solo", min = solo ? 1 : 2;
+      el.innerHTML = `${rulesPanel(slg, kind)}<section class="panel"><div class="setup-grid">
+        <label class="field"><span>Gespielt am</span><input type="date" id="mDate" value="${S.date || today()}"></label>
+        <div><span class="field-label">Spielart</span>${seg("slmode", [["multi", `2–${K.max} Spieler`], ["solo", `Solo gegen ${K.bot}`]], S.mode)}</div></div>
+        <div id="mPick" class="kpick"></div>
+        <div data-goalbox><span class="field-label sl-l">${kind === "fluegel" ? "Zieltafel" : "Erfolgstableau"}</span><div class="sl-sides">${sides.map(([k, n, t, c]) => `<button type="button" data-side="${k}" aria-pressed="${S.side === k}" style="--c:${c}"><b>${n}</b><small>${t}</small></button>`).join("")}</div></div><p class="hint" data-goalhint hidden></p>
+        <span class="field-label sl-l">Erweiterungen</span>${Object.entries(K.ext).map(([k, [n, t]]) => slToggle(`data-ext="${k}"`, !!S.ext[k], n, t)).join("")}
+        <button class="btn btn-primary wide" type="button" id="mStart">Wertung öffnen</button><p class="hint">Ihr könnt sie schon zu Spielbeginn öffnen und nach jeder ${K.round} das ${kind === "fluegel" ? "Rundenziel" : "Ergebnis"} eintragen. Alles bleibt auf diesem Gerät gespeichert.</p></section>`;
+      const chk = () => {
+        const n = S.sel.size, duo = !solo && n === 2, own = kind === "fluegel" && (solo || n > 5 || duo && S.ext.duell), dl = $('[data-ext="duell"]', el);
+        $("#mStart", el).disabled = n < min;
+        if (dl) {
+          dl.hidden = !duo;
+        }
+        $("[data-goalbox]", el).hidden = own;
+        const h = $("[data-goalhint]", el);
+        h.hidden = !own;
+        h.textContent = `Rundenziele: ${solo ? "Im Solospiel" : n > 5 ? "Ab 6 Spielern" : "Im Duellmodus"} tragt ihr die Punkte direkt von der Zieltafel ein.`;
+      };
+      while (S.sel.size > (solo ? 1 : K.max)) S.sel.delete([...S.sel].pop());
+      playerPicker($("#mPick", el), { game: slg, selected: S.sel, min, max: solo ? 1 : K.max, single: solo, label: solo ? "Wer hat gespielt?" : "Wer hat mitgespielt?", onChange: chk });
+      chk();
+      const upd = (fn) => {
+        S.date = $("#mDate", el).value;
+        fn();
+        draw();
+      };
+      $('[data-seg="slmode"]', el).onclick = (e) => e.target.dataset.v && upd(() => S.mode = e.target.dataset.v);
+      const press = (list2, b) => list2.forEach((x) => x.setAttribute("aria-pressed", x === b));
+      $$("[data-side]", el).forEach((b) => b.onclick = () => {
+        S.side = b.dataset.side;
+        press($$("[data-side]", el), b);
+      });
+      $$("[data-ext]", el).forEach((b) => b.onclick = () => {
+        S.ext[b.dataset.ext] = !S.ext[b.dataset.ext];
+        b.setAttribute("aria-pressed", S.ext[b.dataset.ext]);
+        chk();
+      });
+      $("#mStart", el).onclick = () => {
+        try {
+          localStorage.setItem(LK, JSON.stringify({ side: S.side, ext: S.ext }));
+        } catch {
+        }
+        const players = kSort(S.sel), ext = Object.fromEntries(Object.keys(K.ext).filter((k) => S.ext[k] && (k !== "duell" || !solo && players.length === 2)).map((k) => [k, true]));
+        const side = kind === "fluegel" && (solo || players.length > 5 || ext.duell) ? "frei" : S.side;
+        draft.set(K.dkey, { kind, date: $("#mDate", el).value || today(), mode: S.mode, side, ext, players, cur: "ziele", auto: null, z: Object.fromEntries(players.map((id) => [id, []])), s: Object.fromEntries(players.map((id) => [id, slBlank()])) });
+        ctx.rerender();
+      };
+    };
+    draw();
+  }
+  // ---- Wertungsblock: erst die gemeinsamen Ziele, dann ein Spieler nach dem anderen ----
+  function slPad(el, ctx, d) {
+    const K = SL[d.kind], cats = slCats(d), solo = d.mode === "solo", save = () => draft.set(K.dkey, d), fl = d.kind === "fluegel";
+    const order = ["ziele", ...d.players];
+    let pad = false;
+    const get = (path) => {
+      const [a, b, c] = path.split("|");
+      return a === "z" ? d.z[b]?.[+c] : a === "n" ? d.s[b].n[+c] : a === "k" ? d.s[d.cur].k[+b] : a === "f" ? d.s[d.cur].f[b] : a === "auto" ? d.auto : d.s[d.cur].vorrat;
+    };
+    const set = (path, v) => {
+      const [a, b, c] = path.split("|");
+      if (a === "z") d.z[b][+c] = v;
+      else if (a === "n") d.s[b].n[+c] = v;
+      else if (a === "k") d.s[d.cur].k[+b] = v;
+      else if (a === "f") {
+        d.s[d.cur].f[b] = v;
+        if (b === K.cards && !pad) d.s[d.cur].karten = null;
+      } else if (a === "auto") d.auto = v;
+      else d.s[d.cur].vorrat = v;
+    };
+    const num = (path, label, { min = 0, max = 999 } = {}) => {
+      const v = get(path);
+      return `<span class="sl-num"><button type="button" data-st="-1" data-p="${path}" aria-label="${esc(label)} weniger">−</button><input type="number" inputmode="numeric" min="${min}" max="${max}" value="${v ?? ""}" placeholder="0" data-in="${path}" aria-label="${esc(label)}"><button type="button" data-st="1" data-p="${path}" aria-label="${esc(label)} mehr">+</button></span>`;
+    };
+    const row = (path, label, note, out = "", o) => `<div class="sl-row"><span class="sl-lb">${label}${note ? `<small>${note}</small>` : ""}</span>${num(path, label.replace(/<[^>]+>/g, ""), o)}${out ? `<b data-out="${out}"></b>` : ""}</div>`;
+    const who2 = (id) => `<span class="sl-pl">${slav(id, "dot")}<span>${esc(slnm(id))}</span></span>`;
+    const box = (c, title, note, body) => `<section class="sl-box" style="--c:${c}"><header><h3>${title}</h3>${note ? `<small>${note}</small>` : ""}</header>${body}</section>`;
+    function goalPage() {
+      const pick = (id, r, opts) => `<span class="sl-pick" role="group" aria-label="${esc(slnm(id))}">${opts.map(([v, l, s]) => `<button type="button" data-g="${id}|${r}|${v}" aria-pressed="${d.z[id][r] === v}">${l}${s != null ? `<small>${s}</small>` : ""}</button>`).join("")}</span>`;
+      const boxes = Array.from({ length: K.rounds }, (_, r) => {
+        const [wn, wx] = SL_WEEK[r] || [];
+        const note = fl ? d.side === "gruen" ? "Platz antippen, darunter stehen die Punkte" : d.side === "blau" ? "Zielobjekte, höchstens 5" : "Punkte von der Zieltafel" : d.side === "A" ? `${wn}: Anzahl, je ${plural(wx, "Punkt", "Punkte")}` : `Punkte für den Erfolg${solo ? ", samt Zusatzpunkten" : ""}`;
+        return box(fl ? "#C8482F" : "#7A5CCF", `${K.round} ${r + 1}`, note, d.players.map((id) => `<div class="sl-row">${who2(id)}${fl && d.side === "gruen" ? pick(id, r, [...SL_GREEN[r].map((p, i) => [i + 1, `${i + 1}.`, p]), [0, "–", 0]]) : fl && d.side === "blau" ? pick(id, r, [0, 1, 2, 3, 4, 5].map((v) => [v, v])) : num(`z|${id}|${r}`, slnm(id), { max: 99 })}<b data-out="g|${r}|${id}"></b></div>`).join(""));
+      }).join("");
+      const nek = d.ext.oz && !solo ? `<h2 class="sl-h">Nektar</h2><p class="sl-note">Am Spielende: bezahlte Nektarmarker je Lebensraum. Die Punkte rechnet die App.</p><div class="sl-grid">${SL_HAB.map(([n, c], h) => box(c, n, "5 für die meisten, 2 für die zweitmeisten", d.players.map((id) => `<div class="sl-row">${who2(id)}${num(`n|${id}|${h}`, slnm(id), { max: 99 })}<b data-out="n|${h}|${id}"></b></div>`).join(""))).join("")}</div>` : "";
+      const hint = fl && d.side === "gruen" ? "Gleichstand: Tippt für alle Beteiligten denselben Platz an. Die App teilt die Punkte und rundet ab. „–“ heißt Platz 4 oder 5 oder kein Zielobjekt." : !fl && d.side === "B" && !solo ? "Die 3 Zusatzpunkte für die Besten der Woche vergibt die App, bei Gleichstand an alle Beteiligten." : "";
+      return `<h2 class="sl-h">${K.goal}</h2>${hint ? `<p class="sl-note">${hint}</p>` : ""}<div class="sl-grid">${boxes}</div>${nek}`;
+    }
+    function playerPage() {
+      const s = d.s[d.cur], cards = cats.find((c) => c.key === K.cards);
+      const padHtml = pad ? `<div class="sl-pad"><div class="sl-got">${(s.karten || []).map((v, i) => `<button type="button" data-kx="${i}" aria-label="Karte mit ${v} Punkten entfernen">${v}</button>`).join("") || `<span>Tippe für jede Karte ihre Punkte an.</span>`}</div><div class="sl-keys ${fl ? "" : "wide"}">${Array.from({ length: K.pad + 1 }, (_, v) => `<button type="button" data-kv="${v}">${v}</button>`).join("")}</div>${(s.karten || []).length ? `<p class="hint">${plural(s.karten.length, "Karte", "Karten")}. Antippen entfernt eine Karte.</p>` : ""}</div>` : "";
+      const rows = cats.map((c) => {
+        if (c.key === "ziele" || c.key === "erfolge") return `<div class="sl-row"><span class="sl-lb"><i style="background:${c.c}"></i>${c.name}<small>aus dem ersten Reiter</small></span><button type="button" class="sl-link" data-to="ziele">Ändern</button><b data-out="c|${c.key}"></b></div>`;
+        if (c.key === "nektar" && !solo) return `<div class="sl-row"><span class="sl-lb"><i style="background:${c.c}"></i>${c.name}<small>aus dem ersten Reiter</small></span><button type="button" class="sl-link" data-to="ziele">Ändern</button><b data-out="c|nektar"></b></div>`;
+        if (c.key === "korallen") return `<div class="sl-sub"><span class="sl-lb"><i style="background:${c.c}"></i>${c.name}<small>je 1 Punkt, ein volles Riff mit 6 Korallen gibt extra</small></span><b data-out="c|korallen"></b></div>${SL_REEF.map(([n, b, col], i) => `<div class="sl-row in"><span class="sl-lb"><i style="background:${col}"></i>${n}<small>voll: +${b}</small></span>${num(`k|${i}`, `Korallen ${n}`, { max: 6 })}</div>`).join("")}`;
+        const r = row(`f|${c.key}`, `<i style="background:${c.c}"></i>${c.name}`, c.key === "nektar" ? "Punkte" : c.note, `c|${c.key}`, { min: c.min || 0 });
+        return c === cards ? `${r}<button type="button" class="sl-link pad" data-pad aria-expanded="${pad}">${pad ? "Fertig" : `Karten einzeln antippen${s.karten ? ` (${s.karten.length})` : ""}`}</button>${padHtml}` : r;
+      }).join("");
+      return `<section class="sl-stage"><div data-art></div><div class="sl-total"><small>${esc(slnm(d.cur))}</small><b data-total></b><span>Punkte</span></div></section>
+      <section class="panel sl-sheet">${rows}</section>
+      <section class="panel sl-sheet">${row("vorrat", K.tie, solo ? `zählt nur bei Gleichstand mit ${K.bot}` : "zählt nur bei Gleichstand", "", { max: 200 })}${solo ? row("auto", `Punkte ${K.bot}`, "freiwillig, für Sieg oder Niederlage") : ""}</section>`;
+    }
+    function draw(top2) {
+      const i = order.indexOf(d.cur), next = order[i + 1], y = window.scrollY;
+      el.innerHTML = `<p class="sl-meta">${fmtDate(d.date)}${d.id ? " · wird bearbeitet" : ""}${Object.keys(d.ext).map((k) => ` · ${K.ext[k][0]}`).join("")}</p>
+      <div class="sl-who" role="group" aria-label="Bereich">${order.map((k) => `<button type="button" data-to="${k}" aria-pressed="${k === d.cur}">${k === "ziele" ? `<span class="av av-dot"><svg class="sl-face" viewBox="0 0 40 40" aria-hidden="true"><path d="M11 36V5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M12 6H34L28 13.5L34 21H12Z" fill="${fl ? "#C8482F" : "#7A5CCF"}"/></svg></span><span>${fl ? "Ziele" : "Erfolge"}</span><b data-gn></b>` : `${slav(k, "dot")}<span>${esc(slnm(k))}</span><b data-sum="${k}"></b>`}</button>`).join("")}</div>
+      ${d.cur === "ziele" ? goalPage() : playerPage()}
+      <div class="live-actions"><button class="btn btn-ghost" type="button" data-cancel>${d.id ? "Bearbeiten abbrechen" : "Verwerfen"}</button>${next ? `${d.id ? '<button class="btn btn-ghost" type="button" data-finish>Speichern</button>' : ""}<button class="btn btn-primary" type="button" data-to="${next}" data-top>Weiter: ${esc(slnm(next))}</button>` : `<button class="btn btn-primary" type="button" data-finish>${d.id ? "Änderungen speichern" : "Spiel speichern"}</button>`}</div>`;
+      sums();
+      if (top2) $(".sl-who", el).scrollIntoView({ block: "start" });
+      else window.scrollTo(0, y);
+    }
+    const goalN = () => d.players.reduce((a, id) => a + Array.from({ length: K.rounds }, (_, r) => d.z[id][r]).filter((v) => v != null).length, 0);
+    function sums() {
+      const R = slResult(d), p = R.pts[d.cur];
+      $("[data-gn]", el).textContent = `${goalN()}/${d.players.length * K.rounds}`;
+      $$("[data-sum]", el).forEach((b) => {
+        const id = b.dataset.sum;
+        b.textContent = R.totals[id];
+        b.parentElement.classList.toggle("lead", !solo && R.places[id] === 1 && R.totals[id] > 0);
+      });
+      $$("[data-out]", el).forEach((b) => {
+        const [a, x, id] = b.dataset.out.split("|");
+        if (a === "c") b.textContent = p[x];
+        else if (a === "n") b.textContent = R.nek[+x][id];
+        else {
+          const v = R.goals[+x][id], raw = slInt(d.z[id][+x]), plus = d.kind === "flossen" && d.side === "B" && v > raw;
+          b.textContent = d.z[id][+x] == null ? "·" : v;
+          b.classList.toggle("plus", plus);
+        }
+      });
+      if (p) {
+        $("[data-total]", el).textContent = p.summe;
+        $("[data-art]", el).innerHTML = slArt(d.kind, cats, p);
+      }
+    }
+    const lim = (path, v) => {
+      const inp = $(`[data-in="${path}"]`, el), lo = +inp.min, hi = +inp.max;
+      return Math.max(lo, Math.min(hi, v));
+    };
+    const cardSum = (s) => {
+      s.f[K.cards] = s.karten.reduce((a, b) => a + b, 0);
+      save();
+      draw();
+    };
+    const off = () => {
+      draft.clear(K.dkey);
+      el.onclick = el.oninput = el.onfocusin = null;
+    };
+    el.onclick = async (e) => {
+      const q = (a) => e.target.closest(`[data-${a}]`);
+      let b;
+      if (b = q("st")) {
+        const path = b.dataset.p, v = lim(path, slInt(get(path)) + +b.dataset.st);
+        pad = false;
+        set(path, v);
+        const inp = $(`[data-in="${path}"]`, el);
+        inp.value = v;
+        save();
+        if ($(".sl-pad", el)) draw();
+        else sums();
+      } else if (b = q("g")) {
+        const [id, r, v] = b.dataset.g.split("|");
+        d.z[id][+r] = d.z[id][+r] === +v ? null : +v;
+        $$("button", b.parentElement).forEach((x) => x.setAttribute("aria-pressed", x === b && d.z[id][+r] != null));
+        save();
+        sums();
+      } else if (b = q("to")) {
+        d.cur = b.dataset.to;
+        pad = false;
+        save();
+        draw(b.dataset.top != null || b.classList.contains("sl-link"));
+      } else if (q("pad")) {
+        const s = d.s[d.cur];
+        pad = !pad;
+        if (pad && !s.karten) {
+          if (s.f[K.cards] && !await confirmBox(`Die eingetragenen ${s.f[K.cards]} Punkte werden durch die Summe der angetippten Karten ersetzt.`, { title: "Neu zusammenzählen?", ok: "Neu zählen" })) {
+            pad = false;
+            return;
+          }
+          s.karten = [];
+          return cardSum(s);
+        }
+        if (!pad && s.karten && !s.karten.length) {
+          s.karten = null;
+          s.f[K.cards] = null;
+          save();
+        }
+        draw();
+      } else if (b = q("kv")) {
+        const s = d.s[d.cur];
+        s.karten.push(+b.dataset.kv);
+        cardSum(s);
+      } else if (b = q("kx")) {
+        const s = d.s[d.cur];
+        s.karten.splice(+b.dataset.kx, 1);
+        cardSum(s);
+      } else if (q("cancel")) {
+        if (await confirmBox(d.id ? "Bearbeiten abbrechen? Die gespeicherte Partie bleibt, wie sie war." : "Alle Einträge verwerfen?", { ok: d.id ? "Abbrechen" : "Verwerfen", danger: !d.id })) {
+          off();
+          ctx.rerender();
+        }
+      } else if (b = q("finish")) finish(b);
+    };
+    el.oninput = (e) => {
+      const path = e.target.dataset.in;
+      if (!path) return;
+      const n = parseInt(e.target.value, 10), v = Number.isFinite(n) ? lim(path, n) : null;
+      if (v != null && v !== n) e.target.value = v;
+      const wasPad = pad;
+      pad = false;
+      set(path, v);
+      if (wasPad) $(".sl-pad", el)?.remove(), $("[data-pad]", el).textContent = "Karten einzeln antippen";
+      save();
+      sums();
+    };
+    el.onfocusin = (e) => e.target.dataset?.in && e.target.select();
+    async function finish(btn) {
+      const R = slResult(d), none = d.players.filter((id) => !R.pts[id][K.cards]);
+      if (none.length) {
+        d.cur = none[0];
+        draw(true);
+        return toast(`Für ${esc(none.map((id) => slnm(id)).join(", "))} fehlen noch die Punkte der ${fl ? "Vögel" : "Fische"}.`);
+      }
+      const open = d.players.length * K.rounds - goalN();
+      if (open && !await confirmBox(`Bei den ${K.goal === "Rundenziele" ? "Rundenzielen" : "Wochenerfolgen"} ${open === 1 ? "fehlt noch 1 Eintrag" : `fehlen noch ${open} Einträge`}. Mit 0 Punkten speichern?`, { title: `${K.goal} unvollständig`, ok: "Speichern" })) return;
+      if (!solo && R.missing && !await confirmBox(`${esc(R.tied.map((id) => slnm(id)).join(" und "))} haben gleich viele Punkte. Dann entscheidet „${K.tie}“, und das fehlt noch. Trotzdem als geteilten Sieg speichern?`, { title: "Gleichstand", ok: "Geteilter Sieg" })) return;
+      const winners = solo ? [] : d.players.filter((id) => R.places[id] === 1), byTie = !solo && R.tied.length > 1 && winners.length < R.tied.length, me = d.players[0];
+      let beat = null;
+      if (solo && d.auto != null) beat = R.totals[me] !== d.auto ? R.totals[me] > d.auto : fl ? await confirmBox(`Du und ${K.bot} habt beide ${d.auto} Punkte. Es gewinnt, wer mehr Futter übrig hat. Warst das du?`, { title: "Gleichstand", ok: "Ja, gewonnen" }) : true;
+      if (beat === void 0) return;
+      const side = fl ? { gruen: "Zieltafel grün", blau: "Zieltafel blau", frei: "" }[d.side] : `Seite ${d.side}`;
+      const m = {
+        ...d.id ? { id: d.id, created: d.created } : {},
+        game: "schlag",
+        kind: d.kind,
+        date: d.date,
+        mode: d.mode,
+        side: d.side,
+        ext: d.ext,
+        players: d.players,
+        goals: d.z,
+        scores: d.s,
+        points: R.pts,
+        totals: R.totals,
+        places: R.places,
+        winners,
+        ...solo ? { auto: d.auto, beat } : {},
+        tags: [K.name, solo ? "Solo" : `${d.players.length} Spieler`, ...side ? [side] : [], ...Object.keys(d.ext).map((k) => K.ext[k][0]), ...byTie ? ["Gleichstand entschieden"] : []]
+      };
+      btn.disabled = true;
+      try {
+        await saveMatch(m);
+        off();
+        toast(solo ? `<b>${R.totals[me]} Punkte</b>${beat == null ? `für ${esc(slnm(me))}.` : beat ? `${K.bot} besiegt!` : `${K.bot} war besser.`}` : `<b>Gespeichert</b>${esc(winners.map((id) => slnm(id)).join(" & "))} ${winners.length > 1 ? "gewinnen" : "gewinnt"} mit ${R.totals[winners[0]]} Punkten.`, { icon: slav(winners[0] || me, "big") });
+        slView.mode = d.mode;
+        ctx.go("dashboard");
+      } catch (err) {
+        toast(esc(err.message));
+        btn.disabled = false;
+      }
+    }
+    draw();
+  }
+  // ---- Auswertung ----
+  var slAll = () => matchesOf("schlag", (m) => m.kind === slView.kind);
+  var slList = () => slAll().filter((m) => (m.mode || "multi") === slView.mode);
+  var slFilter = () => slAll().some((m) => m.mode === "solo") || slView.mode === "solo" ? `<div class="filters sl-filter">${seg("mode", [["multi", "Mehrspieler"], ["solo", "Solo"]], slView.mode)}</div>` : "";
+  var slBind = (el, redraw) => $$(".filters [data-seg]", el).forEach((x) => x.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    slView.mode = b.dataset.v;
+    redraw();
+  });
+  var slUsed = (ms) => slK().cats.filter((c) => !c.ext || ms.some((m) => m.ext?.[c.ext]));
+  function slStats(ms) {
+    const st = perPlayer(ms), cats = slK().cats;
+    for (const s of st) {
+      const R = s.results.map((r) => ({ m: r.m, p: r.m.points?.[s.id], x: r.m.scores?.[s.id] })).filter((r) => r.p);
+      s.player = { id: s.id, name: s.name };
+      s.cat = {};
+      s.catBest = {};
+      for (const c of cats) {
+        // Erweiterungen nur in Partien mitteln, in denen sie dabei waren
+        const v = R.filter((r) => !c.ext || r.m.ext?.[c.ext]).map((r) => r.p[c.key] || 0);
+        s.cat[c.key] = kcAvg(v);
+        s[`b_${c.key}`] = s.catBest[c.key] = v.length ? Math.max(...v) : 0;
+      }
+      s.c100 = s.totals.filter((t) => t >= 100).length;
+      s.swarms = Math.max(0, ...R.map((r) => slInt(r.x?.f?.schwarm)));
+      s.reefs = R.reduce((a, r) => a + (r.m.ext?.riff ? (r.x?.k || []).filter((v) => v >= 6).length : 0), 0);
+      s.beat = s.results.filter((r) => r.m.beat).length;
+    }
+    return st;
+  }
+  function slLine(m) {
+    const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9)), cats = slCats(m);
+    return `<ol class="res sl-res">${ids.map((id) => `<li class="${(m.winners || []).includes(id) || m.beat ? "win" : ""}">${slav(id)}<span class="nm">${esc(slnm(id, m))}</span><b>${m.totals?.[id] ?? "–"}</b>${m.points?.[id] ? slBar(cats, m.points[id]) : ""}</li>`).join("")}</ol>${m.auto != null ? `<p class="others">${SL[m.kind].bot}: ${m.auto} Punkte, ${m.beat ? "besiegt" : "verloren"}</p>` : ""}`;
+  }
+  var slRun = () => {
+    const d = draft.get(slK().dkey);
+    return d ? `<section class="panel sl-run"><span>${d.id ? "Eine Partie wird gerade bearbeitet." : `Offene Wertung: ${esc(d.players.map((id) => slnm(id)).join(", "))}`}</span><button class="btn btn-primary sm" type="button" data-new>Weiter</button></section>` : "";
+  };
+  function slDash(el, ctx) {
+    const K = slK(), fl = slView.kind === "fluegel", ms = slList(), st = slStats(ms), solo = slView.mode === "solo", cats = slUsed(ms);
+    const T = (title, key, fmt, o = {}) => {
+      const r = top(st, key, o);
+      return r || !o.opt ? statTile(title, r ? fmt(r.value) : "–", r ? whoList(slg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, o.note)) : "";
+    };
+    const pos = (k, note) => ({ filter: (s) => s[k] > 0, note }), one = "in einer Partie";
+    let rec = null;
+    ms.forEach((m) => m.players.forEach((id) => {
+      if (m.points?.[id] && (!rec || m.totals[id] > rec.t)) rec = { t: m.totals[id], id, m };
+    }));
+    el.innerHTML = `${slFilter()}${rulesPanel(slg, slView.kind)}${slRun()}
+    ${ms.length ? `<section class="panel sl-rec"><div class="sl-recart">${slArt(rec.m.kind, slCats(rec.m), rec.m.points[rec.id])}</div><div><h2 class="panel-title">Rekord</h2><b>${rec.t}</b><p>${slav(rec.id, "dot")}<span>${esc(slnm(rec.id, rec.m))}<small>${fmtDate(rec.m.date)}</small></span></p></div></section>
+    <div class="stats-grid">${[
+      ...solo ? [T(`${K.bot} besiegt`, "beat", (v) => `${v}×`, pos("beat")), T("Meiste Solo-Partien", "games", (v) => v)] : [T("Meiste Siege", "wins", (v) => v, pos("wins")), T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" })],
+      T("Bester Schnitt", "avg", (v) => fmtNum(v)),
+      T("100er-Club", "c100", (v) => `${v}×`, pos("c100", "Partien ab 100 Punkten")),
+      ...fl ? [T("Wertvollste Vögel", "b_voegel", (v) => v, pos("b_voegel", one)), T("Meiste Eier", "b_eier", (v) => v, pos("b_eier", one)), T("Größter Vogelschwarm", "b_unter", (v) => v, pos("b_unter", "Karten unter Vögeln")), T("Zieljäger", "b_ziele", (v) => v, pos("b_ziele", "Punkte aus Rundenzielen"))] : [T("Wertvollste Fische", "b_fische", (v) => v, pos("b_fische", one)), T("Meiste Schwärme", "swarms", (v) => v, pos("swarms", one)), T("Größter Hunger", "b_gefressen", (v) => v, pos("b_gefressen", "gefressene Fische")), T("Erfolgreichste Wochen", "b_erfolge", (v) => v, pos("b_erfolge", "Punkte aus Wochenerfolgen")), T("Volle Riffe", "reefs", (v) => v, { ...pos("reefs"), opt: true })]
+    ].join("")}</div>
+    <section class="panel"><h2 class="panel-title">Wer punktet womit?</h2>${qualOnly(st, `<ul class="hm-mix">${[...qual(st)].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${slav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${slBar(cats, s.cat)}</li>`).join("")}</ul>${slLegend(cats)}`)}</section>
+    <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => `<div class="mini-hist"><span class="hist-date">${fmtDate(m.date)}</span>${slLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine Partie ${K.name}${solo ? " allein" : ""} eingetragen.</p><button class="btn btn-primary" type="button" data-new>Partie eintragen</button></div>`}`;
+    slBind(el, () => slDash(el, ctx));
+    $$("[data-new]", el).forEach((b) => b.onclick = () => ctx.go("neu"));
+    if (ms.length) $("[data-all]", el).onclick = () => ctx.go("verlauf");
+  }
+  function slStat(el, ctx) {
+    const ms = slList(), st = slStats(ms).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0)), solo = slView.mode === "solo", K = slK();
+    if (!ms.length) {
+      el.innerHTML = `${slFilter()}<div class="empty-state panel"><p>Für ${K.name}${solo ? " allein" : ""} gibt es noch keine Partien.</p></div>`;
+      return slBind(el, () => slStat(el, ctx));
+    }
+    const cats = slUsed(ms), num = (v) => fmtNum(v), Q = qual(st);
+    const cols = [{ key: "games", label: "Partien" }, ...solo ? [{ key: "beat", label: `${K.bot} besiegt` }] : [{ key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }], { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }, { key: "worst", label: "Tiefstwert" }];
+    const max = Object.fromEntries(cats.map((c) => [c.key, Math.max(...Q.map((s) => s.cat[c.key] ?? -99))]));
+    const bar = (l, val, note, o = {}) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: slav(s.id), color: slg.colorOf(s.id), note: note ? note(s) : "" })), { digits: 1, ...o });
+    const streaks = st.filter((s) => s.streak);
+    const more = `<h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(slg, ms, (m, id) => m.totals?.[id], { colors: (id) => slg.colorOf(id), label: "Punkte" })}
+      <h3 class="sub-h">Rekorde je Bereich</h3><ul class="kings">${cats.map((c) => {
+      const v = Math.max(...st.map((s) => s.catBest[c.key])), l = st.filter((s) => s.catBest[c.key] === v);
+      return `<li><i class="sl-dot" style="background:${c.c}"></i><span class="k-cat">${c.name}</span>${v > 0 ? `${l.slice(0, 3).map((s) => `<span class="who">${slav(s.id)}${esc(s.name)}</span>`).join("")}<b>${v}</b>` : '<span class="muted">noch niemand</span>'}</li>`;
+    }).join("")}</ul>
+      ${solo ? "" : `${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", { digits: 0 })}` : ""}<h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`}`;
+    el.innerHTML = `${slFilter()}<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(slg, st, cols, { sort: solo ? "avg" : "wins" })}</section>
+    <section class="panel"><h2 class="panel-title">Ø Punkte je Bereich</h2>${qualOnly(st, `<div class="sl-fans">${Q.map((s) => `<figure>${slArt(slView.kind, cats, Object.fromEntries(cats.map((c) => [c.key, s.cat[c.key] || 0])))}<figcaption>${slav(s.id)}<span>${esc(s.name)}</span><b>${num(s.avg)}</b></figcaption></figure>`).join("")}</div><div class="table-wrap"><table class="lb sl-t"><thead><tr><th class="l">Bereich</th>${Q.map((s) => `<th>${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${cats.map((c) => `<tr><td class="l"><i class="sl-dot" style="background:${c.c}"></i>${c.name}</td>${Q.map((s) => `<td>${s.cat[c.key] != null && s.cat[c.key] === max[c.key] && Q.length > 1 ? `<b>${num(s.cat[c.key])}</b>` : num(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}</section>
+    <section class="panel">${details("Mehr Statistiken", more)}</section>`;
+    slBind(el, () => slStat(el, ctx));
+    const h = $("#h2h", el);
+    if (h) h2hBlock(h, slg, ms.map((m) => ({ ...m, totals: null })));
+  }
+  function slHist(el, ctx) {
+    historyList(el, ctx, { matches: slAll(), line: slLine, onEdit: async (m) => {
+      const key = SL[m.kind].dkey;
+      if (draft.get(key) && !await confirmBox("Es gibt noch eine offene Wertung. Verwerfen und diese Partie bearbeiten?", { ok: "Verwerfen", danger: true })) return;
+      const c = JSON.parse(JSON.stringify(m));
+      draft.set(key, { id: m.id, created: m.created, kind: m.kind, date: m.date, mode: m.mode || "multi", side: m.side, ext: c.ext || {}, players: m.players, cur: m.players[0], auto: m.auto ?? null, z: Object.fromEntries(m.players.map((id) => [id, c.goals?.[id] || []])), s: Object.fromEntries(m.players.map((id) => [id, { ...slBlank(), ...c.scores?.[id] }])) });
+      ctx.go("neu");
+    } });
+  }
+  slg.tabs = { dashboard: slDash, neu: slNeu, statistik: slStat, verlauf: slHist };
+  var schlag_default = slg;
+
   // js/games/registry.js
-  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, voegel_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default, duell_default];
+  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, voegel_default, schlag_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default, duell_default];
   var gameById = (id) => GAMES.find((g2) => g2.id === id);
 
   // js/global.js
@@ -7245,7 +7843,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "4.3";
+  var APP_VERSION = "4.4";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
