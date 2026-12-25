@@ -197,8 +197,23 @@
     for (let i = results.length - 1; i >= 0 && results[i].won; i--) cur++;
     return cur;
   }
+  // Quoten und Durchschnitte zählen erst ab genug Partien: ein Viertel der Partien des Vielspielers, mindestens 3, höchstens 10
+  var RATIO = { rate: "games", avg: "games", avgPlace: "placeN", avgRound: "games", avgMid: "games", avgRest: "games", avgMist: "games", avgSec: "games", presRate: "games", shitRate: "shitG", lostAvg: "games", rwRate: "games", hitRate: "games", farmAvg: "farmN", sunAvg: "games", threatAvg: "games", accuracy: "games", bal: "games", sRate: "sDecl", cpuRate: "cpuG", jagdAvg: "jagdG", wellenAvg: "wellenG" };
+  var ratioN = (s, key) => s[RATIO[key]] ?? s.games ?? 0;
+  var minGames = (list2, key = "rate") => Math.max(key === "sRate" ? 5 : 3, Math.min(10, Math.ceil(Math.max(0, ...list2.map((s) => ratioN(s, key))) / 4)));
+  var qual = (list2, key = "rate") => {
+    const n = minGames(list2, key);
+    return list2.filter((s) => ratioN(s, key) >= n);
+  };
+  var qualOnly = (list2, html) => qual(list2).length ? html : `<p class="empty">Durchschnitte gibt es ab ${minGames(list2)} Partien je Spieler.</p>`;
+  function tileNote(list2, key, note = "") {
+    if (!RATIO[key]) return note;
+    const re = /,?\s*\bab \d+ (Partien|Quizzen|Wordles|Runden|Spielen)/, w = note.match(re)?.[1];
+    const rest = note.replace(re, "").replace(/^[,\s]+/, "");
+    return `${rest ? rest + ", " : ""}ab ${minGames(list2, key)} ${!w || w === "Runden" ? "Partien" : w}`;
+  }
   var top = (list2, key, { min = 1, low = false, filter = (s) => s.games >= min } = {}) => {
-    const l = list2.filter((s) => filter(s) && s[key] != null);
+    const l = (RATIO[key] ? qual(list2, key) : list2).filter((s) => (RATIO[key] && min > 1 ? true : filter(s)) && s[key] != null);
     if (!l.length) return null;
     const v = low ? Math.min(...l.map((s) => s[key])) : Math.max(...l.map((s) => s[key]));
     return { value: v, who: l.filter((s) => s[key] === v) };
@@ -361,7 +376,7 @@
   }
   function barChart(items, { max, unit = "", digits = 1 } = {}) {
     tip();
-    if (!items.length) return '<p class="empty">Noch keine Daten.</p>';
+    if (!items.length) return '<p class="empty">Noch nicht genug Daten.</p>';
     const m = max ?? Math.max(...items.map((i) => i.value), 1e-4);
     return `<div class="bars">${items.map((i) => `<div class="bar-row" data-tip="<b>${esc(i.label)}</b><br>${fmtNum(i.value, digits)}${unit}${i.note ? " \xB7 " + esc(i.note) : ""}">
       <span class="bar-label">${i.icon || ""}${esc(i.label)}</span>
@@ -476,11 +491,15 @@
   var whoList = (game, list2) => list2.map((s) => `<span class="who">${game.avatar(s.player || { id: s.id, name: s.name }, "mini")}${esc(s.name)}</span>`).join("");
   function leaderboard(game, stats2, cols, { sort = "wins" } = {}) {
     if (!stats2.length) return '<p class="empty">Noch keine Partien in dieser Auswahl.</p>';
-    const sorted = [...stats2].sort((a, b) => (b[sort] ?? -1e9) - (a[sort] ?? -1e9) || b.rate - a.rate || (b.avg ?? 0) - (a.avg ?? 0));
+    const ok = Object.fromEntries(["rate", "avg", sort, ...cols.map((c) => c.key)].filter((k) => RATIO[k]).map((k) => [k, new Set(qual(stats2, k))]));
+    const val = (s, k) => ok[k] && !ok[k].has(s) ? null : s[k];
+    const sorted = [...stats2].sort((a, b) => (val(b, sort) ?? -1e9) - (val(a, sort) ?? -1e9) || (val(b, "rate") ?? -1) - (val(a, "rate") ?? -1) || (val(b, "avg") ?? -1e9) - (val(a, "avg") ?? -1e9) || b.games - a.games);
+    const cell = (c, s) => ok[c.key] && !ok[c.key].has(s) ? '<span class="muted">\u2013</span>' : c.fmt ? c.fmt(s[c.key], s) : s[c.key] ?? "\u2013";
+    const hid = cols.find((c) => ok[c.key] && ok[c.key].size < stats2.length);
     return `<div class="table-wrap"><table class="lb">
     <thead><tr><th class="l">Spieler</th>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>
-    <tbody>${sorted.map((s, i) => `<tr><td class="l"><span class="rank">${i + 1}</span>${game.avatar({ id: s.id, name: s.name }, "mini")}<span class="nm">${esc(s.name)}</span></td>${cols.map((c) => `<td>${c.fmt ? c.fmt(s[c.key], s) : s[c.key] ?? "\u2013"}</td>`).join("")}</tr>`).join("")}</tbody>
-  </table></div>`;
+    <tbody>${sorted.map((s, i) => `<tr><td class="l"><span class="rank">${i + 1}</span>${game.avatar({ id: s.id, name: s.name }, "mini")}<span class="nm">${esc(s.name)}</span></td>${cols.map((c) => `<td>${cell(c, s)}</td>`).join("")}</tr>`).join("")}</tbody>
+  </table></div>${hid ? `<p class="hint">Quoten und Durchschnitte gibt es ab ${minGames(stats2, hid.key)} Partien.</p>` : ""}`;
   }
   function historyList(el, ctx, { matches, line: line2, onEdit, empty }) {
     const g2 = ctx.game;
@@ -1244,7 +1263,7 @@
     const tiles = [];
     const t = (title, key, fmt, opts) => {
       const r = top(st, key, opts);
-      tiles.push(statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', opts?.note || ""));
+      tiles.push(statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts?.note)));
     };
     t(solo ? "Meiste Solo-Partien" : "Meiste Partien", "games", (v) => v);
     if (!solo) {
@@ -1256,7 +1275,7 @@
     t("Nirvana erreicht", "nirvana", (v) => `${v}\xD7`, { filter: (s) => s.nirvana > 0 });
     if (!solo) t("L\xE4ngste Siegesserie", "streak", (v) => plural(v, "Sieg", "Siege"), { filter: (s) => s.streak > 0 });
     const kings = CATS.map((c) => {
-      const l = st.filter((s) => s.games);
+      const l = qual(st);
       if (!l.length) return "";
       const best = l.reduce((a, b) => b.cat[c.key] > a.cat[c.key] ? b : a);
       return `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${avatar(best.player, "mini")}${esc(best.name)}</span><b>\xD8 ${fmtNum(best.cat[c.key])}</b></li>`;
@@ -1265,7 +1284,7 @@
     el.innerHTML = `${filterBar()}${rulesPanel(g2)}
     ${ms.length ? `
     <div class="stats-grid">${tiles.join("")}</div>
-    <section class="panel"><h2 class="ribbon">Kategorie-K\xF6nige</h2><ul class="kings">${kings}</ul></section>
+    <section class="panel"><h2 class="ribbon">Kategorie-K\xF6nige</h2>${qualOnly(st, `<ul class="kings">${kings}</ul>`)}</section>
     <section class="panel"><h2 class="ribbon">Zuletzt gespielt</h2>${recent.map((m) => histLine(g2, m, true)).join("")}
       <button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine ${solo ? "Solo-" : ""}Partie im ${view.size === "extended" ? "Extended" : "Standard"}-Spiel.</p><button class="btn btn-primary" type="button" data-new>Partie eintragen</button></div>`}`;
     bindFilters(el, () => dashboard(el, ctx));
@@ -1465,18 +1484,18 @@
       ${stackBar(s.moods.map((n, i) => ({ label: MOODS[i], value: n, color: MOOD_COL[i] })), { label: `Stimmungen ${s.name}` })}
       ${moodLabel(Math.round(s.moodAvg))}</li>`).join("");
     const cols = solo ? [{ key: "games", label: "Partien" }, { key: "avg", label: "\xD8 Punkte", fmt: (v) => fmtNum(v) }, { key: "best", label: "Rekord" }, { key: "worst", label: "Tiefster" }] : [{ key: "games", label: "Partien" }, { key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "avg", label: "\xD8 Punkte", fmt: (v) => fmtNum(v) }, { key: "best", label: "Rekord" }];
-    const catMax = Object.fromEntries(CATS.map((c) => [c.key, Math.max(...st.map((s) => s.cat[c.key]))]));
+    const catMax = Object.fromEntries(CATS.map((c) => [c.key, Math.max(...qual(st).map((s) => s.cat[c.key]))]));
     const catBlocks = `<div class="table-wrap"><table class="lb cat-t"><thead><tr><th class="l">Spieler</th>${CATS.map((c) => `<th title="${c.name}">${img(c.icon, "ci")}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead>
-    <tbody>${st.map((s) => `<tr><td class="l">${avatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${CATS.map((c) => `<td class="${s.cat[c.key] === catMax[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <tbody>${qual(st).map((s) => `<tr><td class="l">${avatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${CATS.map((c) => `<td class="${s.cat[c.key] === catMax[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <p class="hint">Durchschnitt pro Partie. Fett = bester Wert der Kategorie.</p>`;
     const more = `
     <h3 class="sub-h">Punkte-Verlauf</h3>${trendChart(g2, ms, (m, id) => m.totals?.[id], { colors: (id) => colorHex(lookOf({ id }).color), label: "Punkte je Partie" })}
-    <h3 class="sub-h">St\xE4rkste Kategorie</h3><ul class="kings">${st.map((s) => `<li>${img(s.strong.icon, "ci")}<span class="who">${avatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">${s.strong.name}</span><b>\xD8 ${fmtNum(s.cat[s.strong.key])}</b></li>`).join("")}</ul>
+    <h3 class="sub-h">St\xE4rkste Kategorie</h3><ul class="kings">${qual(st).map((s) => `<li>${img(s.strong.icon, "ci")}<span class="who">${avatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">${s.strong.name}</span><b>\xD8 ${fmtNum(s.cat[s.strong.key])}</b></li>`).join("")}</ul>
     <h3 class="sub-h">Kategorie-Rekorde</h3><ul class="kings">${CATS.map((c) => {
       const b = st.reduce((a, x) => x.catBest[c.key] > a.catBest[c.key] ? x : a);
       return `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${avatar(b.player, "mini")}${esc(b.name)}</span><b>${b.catBest[c.key]}</b></li>`;
     }).join("")}</ul>
-    <h3 class="sub-h">Form (\xD8 der letzten 5 Partien)</h3>${barChart(st.filter((s) => s.form != null).map((s) => ({ label: s.name, value: s.form, icon: avatar(s.player, "mini"), note: `gesamt \xD8 ${fmtNum(s.avg)}` })).sort((a, b) => b.value - a.value))}
+    <h3 class="sub-h">Form (\xD8 der letzten 5 Partien)</h3>${barChart(qual(st).filter((s) => s.form != null).map((s) => ({ label: s.name, value: s.form, icon: avatar(s.player, "mini"), note: `gesamt \xD8 ${fmtNum(s.avg)}` })).sort((a, b) => b.value - a.value))}
     ${solo ? "" : `<h3 class="sub-h">L\xE4ngste Siegesserie</h3>${barChart(st.filter((s) => s.streak).map((s) => ({ label: s.name, value: s.streak, icon: avatar(s.player, "mini"), note: s.current ? `aktuell ${s.current}` : "" })).sort((a, b) => b.value - a.value), { digits: 0 })}
     <h3 class="sub-h">\xD8 Punkte nach Spielerzahl</h3>${byCount(ms)}
     <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`}
@@ -1485,7 +1504,7 @@
     <section class="panel"><h2 class="ribbon">Stimmungen</h2><p class="hint">Wie entspannt war der Garten? Verteilung je Spieler, rechts die typische Stimmung.</p><ul class="moods">${moodRows}</ul>
       <div class="legend">${MOODS.map((m, i) => `<span><i style="background:${MOOD_COL[i]}"></i>${m}</span>`).join("")}</div></section>
     <section class="panel"><h2 class="ribbon">Rangliste</h2>${leaderboard(g2, st, cols, { sort: solo ? "avg" : "wins" })}</section>
-    <section class="panel"><h2 class="ribbon">\xD8 je Kategorie</h2>${catBlocks}</section>
+    <section class="panel"><h2 class="ribbon">\xD8 je Kategorie</h2>${qualOnly(st, catBlocks)}</section>
     <section class="panel">${details("Mehr Statistiken", more)}</section>`;
     bindFilters(el, () => statistik(el, ctx));
     const h = $("#h2h", el);
@@ -1688,7 +1707,7 @@
     const ms = hbMatches(), st = hbStats(ms), solo = hbView.mode === "solo";
     const T = (title, key, fmt, o = {}) => {
       const r = top(st, key, o);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(hbg, r.who) : '<span class="muted">noch niemand</span>', o.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(hbg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, o.note));
     };
     const x = (v) => `${v}×`;
     const tiles = [
@@ -1702,11 +1721,11 @@
       ...solo ? [] : [T("Längste Siegesserie", "streak", (v) => plural(v, "Sieg", "Siege"), { filter: (s) => s.streak > 0 })]
     ];
     const kings = HB_CATS.map((c) => {
-      const b = st.length ? st.reduce((a, s) => s.cat[c.key] > a.cat[c.key] ? s : a) : null;
+      const q = qual(st), b = q.length ? q.reduce((a, s) => s.cat[c.key] > a.cat[c.key] ? s : a) : null;
       return b && b.cat[c.key] > 0 ? `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${hbAvatar(b.player, "mini")}${esc(b.name)}</span><b>Ø ${fmtNum(b.cat[c.key])}</b></li>` : "";
     }).join("");
     el.innerHTML = `${hbFilter()}${rulesPanel(hbg)}${ms.length ? `<div class="stats-grid">${tiles.join("")}</div>
-    <section class="panel"><h2 class="ribbon">Gefäß-Könige</h2><ul class="kings">${kings}</ul></section>
+    <section class="panel"><h2 class="ribbon">Gefäß-Könige</h2>${qualOnly(st, `<ul class="kings">${kings}</ul>`)}</section>
     <section class="panel"><h2 class="ribbon">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => hbLine(m, true)).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine ${{ solo: "Solo-Partie", multi: "Partie", team: "Team-Partie" }[hbView.mode]} eingetragen.</p><button class="btn btn-primary" type="button" data-new>Partie eintragen</button></div>`}`;
     hbBind(el, () => hbDash(el, ctx));
     $("[data-new]", el)?.addEventListener("click", () => ctx.go("neu"));
@@ -1903,8 +1922,8 @@
     }
     const num = (v) => fmtNum(v);
     const cols = [{ key: "games", label: "Partien" }, ...solo ? [] : [{ key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }], { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }, ...solo ? [{ key: "worst", label: "Tiefster" }] : [], { key: "kekse", label: "Kekse" }];
-    const max = Object.fromEntries(HB_CATS.map((c) => [c.key, Math.max(...st.map((s) => s.cat[c.key]))]));
-    const table = `<div class="table-wrap"><table class="lb cat-t"><thead><tr><th class="l">Spieler</th>${HB_CATS.map((c) => `<th title="${c.name}">${img(c.icon, "ci")}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${hbAvatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${HB_CATS.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Durchschnittliche Punkte pro Partie. Fett = bester Wert.</p>`;
+    const max = Object.fromEntries(HB_CATS.map((c) => [c.key, Math.max(...qual(st).map((s) => s.cat[c.key]))]));
+    const table = `<div class="table-wrap"><table class="lb cat-t"><thead><tr><th class="l">Spieler</th>${HB_CATS.map((c) => `<th title="${c.name}">${img(c.icon, "ci")}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${qual(st).map((s) => `<tr><td class="l">${hbAvatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${HB_CATS.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Durchschnittliche Punkte pro Partie. Fett = bester Wert.</p>`;
     const bar = (l, val, note, digits = 1) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: hbAvatar(s.player, "mini"), note: note ? note(s) : "" })), { digits });
     const ranks = solo ? `<section class="panel"><h2 class="ribbon">Solo-Ränge</h2><ul class="moods">${st.map((s) => `<li><span class="who">${hbAvatar(s.player, "mini")}${esc(s.name)}</span>${stackBar(s.ranks.map((n, i) => ({ label: HB_RANKS[i], value: n, color: HB_RANK_COL[i] })), { label: `Ränge ${s.name}` })}${hbRankChip(hbRank(s.avg))}</li>`).join("")}</ul>
       <div class="table-wrap"><table class="lb mood-t"><thead><tr><th class="l">Rang</th><th>Punkte</th></tr></thead><tbody>${HB_RANKS.map((_, i) => `<tr><td class="l">${hbRankChip(i)}</td><td>${hbRankRange(i)}</td></tr>`).join("")}</tbody></table></div></section>` : "";
@@ -1912,17 +1931,17 @@
     ms.forEach((m) => (groups[m.players.length] ||= []).push(...Object.values(m.totals || {})));
     const streaks = st.filter((s) => s.streak);
     const more = `<h3 class="sub-h">Punkte-Verlauf</h3>${trendChart(hbg, ms, (m, id) => m.totals?.[id], { colors: hbColor, label: "Punkte je Partie" })}
-    <h3 class="sub-h">Stärkstes Gefäß</h3><ul class="kings">${st.map((s) => `<li>${img(s.strong.icon, "ci")}<span class="who">${hbAvatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">${s.strong.name}</span><b>Ø ${fmtNum(s.cat[s.strong.key])}</b></li>`).join("")}</ul>
+    <h3 class="sub-h">Stärkstes Gefäß</h3><ul class="kings">${qual(st).map((s) => `<li>${img(s.strong.icon, "ci")}<span class="who">${hbAvatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">${s.strong.name}</span><b>Ø ${fmtNum(s.cat[s.strong.key])}</b></li>`).join("")}</ul>
     <h3 class="sub-h">Gefäß-Rekorde</h3><ul class="kings">${HB_CATS.filter((c) => c.key !== "keks").map((c) => {
       const b = st.reduce((a, s) => s.catBest[c.key] > a.catBest[c.key] ? s : a);
       return `<li>${img(c.icon, "ci")}<span class="k-cat">${c.name}</span><span class="who">${hbAvatar(b.player, "mini")}${esc(b.name)}</span><b>${b.catBest[c.key]}</b></li>`;
     }).join("")}</ul>
-    <h3 class="sub-h">Form (Ø der letzten 5 Partien)</h3>${bar(st.filter((s) => s.form != null), (s) => s.form, (s) => `gesamt Ø ${fmtNum(s.avg)}`)}
+    <h3 class="sub-h">Form (Ø der letzten 5 Partien)</h3>${bar(qual(st).filter((s) => s.form != null), (s) => s.form, (s) => `gesamt Ø ${fmtNum(s.avg)}`)}
     <h3 class="sub-h">Alle vier Gefäße genutzt</h3>${bar(st, (s) => s.alleVoll, (s) => `von ${plural(s.games, "Partie", "Partien")}`, 0)}
     ${solo ? "" : `${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", 0)}` : ""}`}
     ${hbView.mode === "multi" ? `<h3 class="sub-h">Ø Punkte nach Spielerzahl</h3>${barChart(Object.entries(groups).sort().map(([n, v]) => ({ label: `${n} Spieler`, value: kcAvg(v), note: plural(v.length / +n, "Partie", "Partien") })))}<h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>` : ""}`;
     el.innerHTML = `${hbFilter()}${ranks}<section class="panel"><h2 class="ribbon">Rangliste</h2>${leaderboard(hbg, st, cols, { sort: solo ? "avg" : "wins" })}</section>
-    <section class="panel"><h2 class="ribbon">Ø je Gefäß</h2>${table}</section><section class="panel">${details("Mehr Statistiken", more)}</section>`;
+    <section class="panel"><h2 class="ribbon">Ø je Gefäß</h2>${qualOnly(st, table)}</section><section class="panel">${details("Mehr Statistiken", more)}</section>`;
     hbBind(el, () => hbStat(el, ctx));
     const h = $("#h2h", el);
     if (h) h2hBlock(h, hbg, ms);
@@ -1966,7 +1985,7 @@
       }
       const T = (title, key, fmt, opts = {}) => {
         const r = top(st, key, opts);
-        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
       };
       const tiles = [
         T("Meiste Siege", "wins", (v) => v),
@@ -1997,7 +2016,7 @@
         { key: "avgRound", label: "\xD8 / Runde", fmt: (v) => fmtNum(v) },
         ...def.extraCols || []
       ];
-      const sorted = (key, dir = low ? 1 : -1) => [...st].filter((s) => s[key] != null).sort((a, b) => (a[key] - b[key]) * dir);
+      const sorted = (key, dir = low ? 1 : -1) => (key === "avgRound" ? qual(st) : [...st]).filter((s) => s[key] != null).sort((a, b) => (a[key] - b[key]) * dir);
       const more = `
       <h3 class="sub-h">Endst\xE4nde im Verlauf</h3>${trendChart(g2, ms, (m, id) => m.totals?.[id], { colors: (id) => def.colorOf(id), label: "Endstand" })}
       <h3 class="sub-h">\xD8 Punkte pro Runde</h3>${barChart(sorted("avgRound").map((s) => ({ label: s.name, value: s.avgRound, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: plural(s.rounds, "Runde", "Runden") })))}
@@ -2142,7 +2161,7 @@
     header: () => `<div class="f7-hero" aria-hidden="true">${tk(1, "#2B2D42", "h1")}${tk(4, "#1C7ED6", "h2")}${tk(7, "#E63946", "h3")}${tk(10, "#C2A100", "h4")}${tk(12, "#1F8A70", "h5")}</div><h1 class="g-title">Flip 7</h1><p class="g-sub">Wer zuerst 200 Punkte hat, beendet das Spiel</p>`,
     extraTiles: (st, T) => [T("Meiste \u201EFlip 7!\u201C", "f7", (v) => `${v}\xD7`, { filter: (s) => s.f7 > 0 }), T("Meiste Nullrunden", "busts", (v) => `${v}\xD7`, { filter: (s) => s.busts > 0, note: "Runden mit 0 Punkten" })],
     extraCols: [{ key: "f7", label: "Flip 7!" }],
-    moreStats: (st) => `<h3 class="sub-h">Nullrunden (ausgeschieden)</h3>${barChart(st.filter((s) => s.rounds).sort((a, b) => b.busts / b.rounds - a.busts / a.rounds).map((s) => ({ label: s.name, value: s.busts / s.rounds * 100, note: `${s.busts} von ${s.rounds} Runden`, color: pickFor("flip7", PAL2, s.id).c })), { unit: " %", digits: 0 })}`
+    moreStats: (st) => `<h3 class="sub-h">Nullrunden (ausgeschieden)</h3>${barChart(qual(st).filter((s) => s.rounds).sort((a, b) => b.busts / b.rounds - a.busts / a.rounds).map((s) => ({ label: s.name, value: s.busts / s.rounds * 100, note: `${s.busts} von ${s.rounds} Runden`, color: pickFor("flip7", PAL2, s.id).c })), { unit: " %", digits: 0 })}`
   });
 
   // js/games/feuilles.js
@@ -2184,7 +2203,7 @@
     header: () => `<div class="fe-leaves" aria-hidden="true">${[1, 4, 7, 10, 13].map((n, i) => leaf(n, PAL3[i].c, `fl${i}`)).join("")}</div><h1 class="g-title"><span>13</span> Feuilles</h1><p class="g-sub">Werde deine Karten los</p>`,
     extraTiles: (st, T) => [T("Meiste Rundensiege", "rwins", (v) => v, { filter: (s) => s.rwins > 0 }), T("Beste Rundensieg-Quote", "rwRate", fmtPct, { filter: (s) => s.rounds >= 5, note: "ab 5 Runden" })],
     extraCols: [{ key: "rwins", label: "Rundensiege" }],
-    moreStats: (st) => `<h3 class="sub-h">Rundensieg-Quote</h3>${barChart(st.filter((s) => s.rounds).sort((a, b) => b.rwRate - a.rwRate).map((s) => ({ label: s.name, value: s.rwRate * 100, note: `${s.rwins} von ${s.rounds} Runden`, color: pickFor("feuilles", PAL3, s.id).c })), { unit: " %", digits: 0 })}`
+    moreStats: (st) => `<h3 class="sub-h">Rundensieg-Quote</h3>${barChart(qual(st).filter((s) => s.rounds).sort((a, b) => b.rwRate - a.rwRate).map((s) => ({ label: s.name, value: s.rwRate * 100, note: `${s.rwins} von ${s.rounds} Runden`, color: pickFor("feuilles", PAL3, s.id).c })), { unit: " %", digits: 0 })}`
   });
 
   // js/games/wins.js
@@ -2230,7 +2249,7 @@
       const ms = list2(), st = stats2(ms);
       const T = (title, key, fmt, opts = {}) => {
         const r = top(st, key, opts);
-        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
       };
       if (!ms.length) {
         el.innerHTML = `${filterBar3()}${rulesPanel(g2, view3.variant)}<div class="empty-state panel"><p>Noch keine Partie${view3.variant !== "all" ? ` in ${esc(vName(view3.variant))}` : ""}.</p><button class="btn btn-primary" type="button" data-new>Sieg eintragen</button></div>`;
@@ -2435,14 +2454,14 @@
       <h3 class="sub-h">Siegquote nach Spielerzahl</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Spieler</th>${sizes.map((n) => `<th>${n} Sp.</th>`).join("")}</tr></thead>
         <tbody>${st.map((s) => `<tr><td class="l">${g2.avatar(s, "mini")}<span class="nm">${esc(s.name)}</span></td>${sizes.map((n) => {
         const o = byN[s.id]?.[n];
-        return `<td>${o ? `${fmtPct(o.w / o.g)}<small> (${o.g})</small>` : "\u2013"}</td>`;
+        return `<td>${o ? `${o.g >= 3 ? fmtPct(o.w / o.g) : "\u2013"}<small> (${o.g})</small>` : "\u2013"}</td>`;
       }).join("")}</tr>`).join("")}</tbody></table></div>
       ${def.teams ? `<h3 class="sub-h">Bester Partner</h3><ul class="kings">${st.filter((s) => s.bestPartner).map((s) => `<li><span class="who">${g2.avatar(s, "mini")}${esc(s.name)}</span><span class="k-cat">mit</span><span class="who">${g2.avatar(s.bestPartner, "mini")}${esc(s.bestPartner.name)}</span><b>${s.bestPartner.wins}/${s.bestPartner.games}</b></li>`).join("") || '<li class="muted">Noch keine Teamspiele.</li>'}</ul>` : ""}
       ${def.variants && view3.variant === "all" ? `<h3 class="sub-h">Siege je Variante</h3>${variantTable(ms, st)}` : ""}
       <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
       el.innerHTML = `${filterBar3()}
       <section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(g2, st, cols)}</section>
-      <section class="panel"><h2 class="panel-title">Siegquote</h2>${barChart([...st].sort((a, b) => b.rate - a.rate).map((s) => ({ label: s.name, value: s.rate * 100, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: `${s.wins} von ${s.games}` })), { unit: " %", digits: 0, max: 100 })}</section>
+      <section class="panel"><h2 class="panel-title">Siegquote</h2>${barChart([...qual(st)].sort((a, b) => b.rate - a.rate).map((s) => ({ label: s.name, value: s.rate * 100, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: `${s.wins} von ${s.games}` })), { unit: " %", digits: 0, max: 100 })}</section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
       bind(el, () => statistik3(el, ctx));
       h2hBlock($("#h2h", el), g2, ms);
@@ -2597,8 +2616,8 @@
     winIcon: () => hat("#E8C46A", "toast-ic"),
     extraTiles: (st, T) => [T("Beste Trefferquote", "hitRate", fmtPct, { filter: (s) => s.rounds >= 10, note: "richtige Ansagen, ab 10 Runden" }), T("L\xE4ngste Trefferserie", "hitBest", (v) => `${v} Runden`, { filter: (s) => s.hitBest > 0 })],
     extraCols: [{ key: "hitRate", label: "Treffer", fmt: fmtPct }],
-    moreStats: (st) => `<h3 class="sub-h">Trefferquote (richtige Ansagen)</h3>${barChart(st.filter((s) => s.hitRate != null).sort((a, b) => b.hitRate - a.hitRate).map((s) => ({ label: s.name, value: s.hitRate * 100, note: `${s.hits} von ${s.rounds} Runden`, color: pickFor("wizard", PAL6, s.id).c })), { unit: " %", digits: 0, max: 100 })}
-    <h3 class="sub-h">\xD8 Ansage pro Runde</h3>${barChart(st.filter((s) => s.avgBid != null).sort((a, b) => b.avgBid - a.avgBid).map((s) => ({ label: s.name, value: s.avgBid, note: "wer mutig ansagt", color: pickFor("wizard", PAL6, s.id).c })))}`
+    moreStats: (st) => `<h3 class="sub-h">Trefferquote (richtige Ansagen)</h3>${barChart(qual(st).filter((s) => s.hitRate != null).sort((a, b) => b.hitRate - a.hitRate).map((s) => ({ label: s.name, value: s.hitRate * 100, note: `${s.hits} von ${s.rounds} Runden`, color: pickFor("wizard", PAL6, s.id).c })), { unit: " %", digits: 0, max: 100 })}
+    <h3 class="sub-h">\xD8 Ansage pro Runde</h3>${barChart(qual(st).filter((s) => s.avgBid != null).sort((a, b) => b.avgBid - a.avgBid).map((s) => ({ label: s.name, value: s.avgBid, note: "wer mutig ansagt", color: pickFor("wizard", PAL6, s.id).c })))}`
   });
 
   // js/games/scores.js
@@ -2658,7 +2677,7 @@
       }
       const T = (title, key, fmt, opts = {}) => {
         const r = top(st, key, opts);
-        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+        return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g2, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
       };
       const tiles = [
         T("Meiste Siege", "wins", (v) => v),
@@ -2850,7 +2869,7 @@
       const allAwards = [...new Set((def.variants && view3.variant !== "all" ? [[view3.variant]] : def.variants || [[null]]).flatMap(([v]) => awardsOf(v)))];
       const more = `
       <h3 class="sub-h">${esc(unit)} im Verlauf</h3>${trendChart(g2, ms, (m, id) => m.totals?.[id], { colors: (id) => def.colorOf(id), label: unit })}
-      <h3 class="sub-h">\xD8 Abstand zum Sieger</h3>${barChart([...st].filter((s) => s.gap != null).sort((a, b) => a.gap - b.gap).map((s) => ({ label: s.name, value: s.gap, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: "kleiner ist besser" })))}
+      <h3 class="sub-h">\xD8 Abstand zum Sieger</h3>${barChart([...qual(st)].filter((s) => s.gap != null).sort((a, b) => a.gap - b.gap).map((s) => ({ label: s.name, value: s.gap, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: "kleiner ist besser" })))}
       <h3 class="sub-h">\xD8 ${esc(unit)} nach Spielerzahl</h3>${barChart(Object.entries(groups).sort().map(([n, v]) => ({ label: `${n} Spieler`, value: v.reduce((a, b) => a + b, 0) / v.length })))}
       <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${barChart([...st].filter((s) => s.streak).sort((a, b) => b.streak - a.streak).map((s) => ({ label: s.name, value: s.streak, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: s.current ? `aktuell ${s.current}` : "" })), { digits: 0 })}
       ${allAwards.map((a) => `<h3 class="sub-h">${esc(a)}</h3>${barChart(st.filter((s) => s.awards[a]).sort((x, y) => y.awards[a] - x.awards[a]).map((s) => ({ label: s.name, value: s.awards[a], icon: g2.avatar(s, "mini"), color: def.colorOf(s.id) })), { digits: 0 })}`).join("")}
@@ -2859,7 +2878,7 @@
       <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
       el.innerHTML = `${filterBar3()}
       <section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(g2, st, cols)}</section>
-      <section class="panel"><h2 class="panel-title">\xD8 ${esc(unit)}</h2>${barChart([...st].sort((a, b) => b.avg - a.avg).map((s) => ({ label: s.name, value: s.avg, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: `Rekord ${s.best}` })))}</section>
+      <section class="panel"><h2 class="panel-title">\xD8 ${esc(unit)}</h2>${barChart([...qual(st)].sort((a, b) => b.avg - a.avg).map((s) => ({ label: s.name, value: s.avg, icon: g2.avatar(s, "mini"), color: def.colorOf(s.id), note: `Rekord ${s.best}` })))}</section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
       bind(el, () => statistik3(el, ctx));
       h2hBlock($("#h2h", el), g2, ms);
@@ -3025,7 +3044,7 @@
     const st = kcSoloStats(ms);
     const T = (title, key, fmt, opts = {}) => {
       const r = top(st, key, opts);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(catan_default, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(catan_default, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
     };
     const tiles = [
       T("Meiste Siege", "wins", (v) => v, { note: "gegen den Computer" }),
@@ -3072,7 +3091,7 @@
       ${kcLevelTable(st, ms)}
       <h3 class="sub-h">Siegpunkte im Verlauf</h3>${trendChart(catan_default, ms, (m, id) => m.totals?.[id], { colors: (id) => catan_default.colorOf(id), label: "Siegpunkte" })}
       ${st.some((s) => s.fastWin != null) ? `<h3 class="sub-h">Schnellster Sieg (Runden)</h3>${bars(st.filter((s) => s.fastWin != null).sort((a, b) => a.fastWin - b.fastWin), (s) => s.fastWin, { digits: 0, note: () => "weniger ist besser" })}` : ""}
-      <h3 class="sub-h">\xD8 Platz</h3>${bars(st.filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), (s) => s.avgPlace, { note: (s) => `\xD8 ${fmtNum(s.avgOpp)} Computer` })}
+      <h3 class="sub-h">\xD8 Platz</h3>${bars(qual(st).filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), (s) => s.avgPlace, { note: (s) => `\xD8 ${fmtNum(s.avgOpp)} Computer` })}
       <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${bars(st.filter((s) => s.streak).sort((a, b) => b.streak - a.streak), (s) => s.streak, { digits: 0, note: (s) => s.current ? `aktuell ${s.current}` : "" })}
       ${kwMore(ms, { solo: true })}
       ${kxMore(ms, st)}
@@ -3155,7 +3174,7 @@
     if (!K.games) return [];
     const T = (title, key, fmt, opts = {}) => {
       const r = top(K.list, key, opts);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(catan_default, r.who) : '<span class="muted">noch niemand</span>', opts.note || "", opts.cls || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(catan_default, r.who) : '<span class="muted">noch niemand</span>', tileNote(K.list, key, opts.note), opts.cls || "");
     };
     return [
       T("Meiste gr\xFCne Kraftwerke", "g", (v) => kwChip("kw-g", v), { filter: (s) => s.g > 0, note: o.solo ? "insgesamt, gegen den Computer" : "insgesamt gebaut", cls: "kw-tile g" }),
@@ -3367,7 +3386,7 @@
       ${diceHist(kcDice(kc))}
       <h3 class="sub-h">Karten in Kahlo-Catan</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Karte</th><th>Partien</th><th>\xD8 Runden</th><th>\xD8 Dauer</th></tr></thead><tbody>${Object.entries(byMap).sort((a, b) => b[1].n - a[1].n).map(([n, o]) => `<tr><td class="l">${esc(n)}</td><td>${o.n}</td><td>${o.r.length ? fmtNum(kcAvg(o.r), 0) : "–"}</td><td>${o.t.length ? `${fmtNum(kcAvg(o.t), 0)} Min` : "–"}</td></tr>`).join("")}</tbody></table></div>
       ${kcSt.some((s) => s.fastWin != null) ? `<h3 class="sub-h">Schnellster Sieg (Runden)</h3>${bars(kcSt.filter((s) => s.fastWin != null).sort((a, b) => a.fastWin - b.fastWin), (s) => s.fastWin, { digits: 0, note: () => "weniger ist besser" })}` : ""}
-      ${kcSt.some((s) => s.ritterAvg != null) ? `<h3 class="sub-h">\xD8 Ritter pro Partie</h3>${bars(kcSt.filter((s) => s.ritterAvg != null).sort((a, b) => b.ritterAvg - a.ritterAvg), (s) => s.ritterAvg, { note: (s) => `${s.ritter} insgesamt` })}` : ""}
+      ${kcSt.some((s) => s.ritterAvg != null) ? `<h3 class="sub-h">\xD8 Ritter pro Partie</h3>${bars(qual(kcSt).filter((s) => s.ritterAvg != null).sort((a, b) => b.ritterAvg - a.ritterAvg), (s) => s.ritterAvg, { note: (s) => `${s.ritter} insgesamt` })}` : ""}
       ${kcSt.some((s) => s.hort) ? `<h3 class="sub-h">\u{1F409} Drachenhort</h3>${bars(kcSt.filter((s) => s.hort).sort((a, b) => b.hort - a.hort), (s) => s.hort, { digits: 0 })}` : ""}`;
     }
   };
@@ -3724,11 +3743,11 @@
   }
   var wl = (o) => o.g ? `${o.w}<small class="muted">/${o.g}</small>` : '<span class="muted">\u2013</span>';
   function levelTable(st) {
-    const rows = st.filter((s) => s.cpuG).sort((a, b) => b.cpuW - a.cpuW || b.cpuRate - a.cpuRate);
+    const rows = st.filter((s) => s.cpuG).sort((a, b) => b.cpuW - a.cpuW || b.cpuRate - a.cpuRate), okQ = new Set(qual(rows, "cpuRate"));
     if (!rows.length) return '<p class="empty">Noch keine Partie gegen den Computer.</p>';
     return `<div class="table-wrap"><table class="lb"><thead><tr><th class="l">Spieler</th>${LEVELS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Quote</th></tr></thead><tbody>
-    ${rows.map((s) => `<tr><td class="l">${g.avatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${LEVELS.map(([k]) => `<td>${wl(s.lv[k])}</td>`).join("")}<td>${fmtPct(s.cpuRate)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="hint">Siege / Partien je Stufe.</p>`;
+    ${rows.map((s) => `<tr><td class="l">${g.avatar(s.player, "mini")}<span class="nm">${esc(s.name)}</span></td>${LEVELS.map(([k]) => `<td>${wl(s.lv[k])}</td>`).join("")}<td>${okQ.has(s) ? fmtPct(s.cpuRate) : '<span class="muted">\u2013</span>'}</td></tr>`).join("")}</tbody></table></div>
+    <p class="hint">Siege / Partien je Stufe. Quote ab ${minGames(rows, "cpuRate")} Partien.</p>`;
   }
   function dailyBlock(ms, max = 5) {
     const days = dailyTable(ms).slice(0, max);
@@ -3757,7 +3776,7 @@
   }
   var tileOf = (st) => (title, key, fmt, opts = {}) => {
     const r = top(st, key, opts);
-    return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g, r.who) : '<span class="muted">noch niemand</span>', typeof opts.note === "function" ? r ? opts.note(r) : "" : opts.note || "");
+    return statTile(title, r ? fmt(r.value) : "\u2013", r ? whoList(g, r.who) : '<span class="muted">noch niemand</span>', typeof opts.note === "function" ? r ? opts.note(r) : "" : tileNote(st, key, opts.note));
   };
   var ONLINE_TXT = "Zwei Handys, zwei Flotten \u2013 auch aus verschiedenen St\xE4dten. Oder allein gegen den Computer, Flottenjagd, Tagesmission und Letzte Granate. Die Ergebnisse landen automatisch hier.";
   function dashboard2(el, ctx) {
@@ -4044,13 +4063,13 @@
     const survival = rows.length ? `<h3 class="sub-h">Wie oft geht welches Schiff unter?</h3>
     <ul class="surv-list">${rows.map((o) => `<li>${shipSvg(o.k, o.len)}<span class="sn">${esc(o.n)}</span><span class="bar-track"><span class="bar-fill" style="width:${Math.max(2, o.rate * 100)}%"></span></span><b>${fmtPct(o.rate)}</b></li>`).join("")}</ul>
     <p class="hint">Am besten versteckt: <b>${esc(best.n)}</b> \u2013 \xFCberlebt in ${fmtPct(1 - best.rate)} der F\xE4lle.</p>` : "";
-    const startRows = st.filter((s) => s.startG).map((s) => ({ label: s.name, value: s.startRate * 100, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.startG}\xD7 angefangen` }));
+    const startRows = st.filter((s) => s.startG >= 3).map((s) => ({ label: s.name, value: s.startRate * 100, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.startG}\xD7 angefangen` }));
     const more = `
     <h3 class="sub-h">Spielfelder</h3>${boardTable(ms)}
-    <h3 class="sub-h">\xD8 versenkte Schiffe pro Partie</h3>${barChart([...st].sort((a, b) => b.avgSunk - a.avgSunk).map((s) => ({ label: s.name, value: s.avgSunk, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id) })))}
-    <h3 class="sub-h">Treffsicherheit (Treffer pro Schuss)</h3>${st.some((s) => s.accuracy != null) ? barChart(st.filter((s) => s.accuracy != null).sort((a, b) => b.accuracy - a.accuracy).map((s) => ({ label: s.name, value: s.accuracy * 100, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.shots} Sch\xFCsse` })), { unit: " %", digits: 0, max: 100 }) : '<p class="empty">Wird angezeigt, sobald Sch\xFCsse eingetragen werden.</p>'}
+    <h3 class="sub-h">\xD8 versenkte Schiffe pro Partie</h3>${barChart([...qual(st)].sort((a, b) => b.avgSunk - a.avgSunk).map((s) => ({ label: s.name, value: s.avgSunk, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id) })))}
+    <h3 class="sub-h">Treffsicherheit (Treffer pro Schuss)</h3>${st.some((s) => s.accuracy != null) ? barChart(qual(st).filter((s) => s.accuracy != null).sort((a, b) => b.accuracy - a.accuracy).map((s) => ({ label: s.name, value: s.accuracy * 100, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.shots} Sch\xFCsse` })), { unit: " %", digits: 0, max: 100 }) : '<p class="empty">Wird angezeigt, sobald Sch\xFCsse eingetragen werden.</p>'}
     <h3 class="sub-h">Wenigste Sch\xFCsse bis zum Sieg</h3>${st.some((s) => s.fewestShots) ? barChart(st.filter((s) => s.fewestShots).sort((a, b) => a.fewestShots - b.fewestShots).map((s) => ({ label: s.name, value: s.fewestShots, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `auf ${s.fewestBoard}` })), { digits: 0 }) : '<p class="empty">Noch keine Siege mit eingetragenen Sch\xFCssen.</p>'}
-    <h3 class="sub-h">\xDCberlebende Schiffe beim Sieg (\xD8)</h3>${barChart(st.filter((s) => s.survAvg != null).sort((a, b) => b.survAvg - a.survAvg).map((s) => ({ label: s.name, value: s.survAvg, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.close}\xD7 knapp mit nur einem Schiff` })))}
+    <h3 class="sub-h">\xDCberlebende Schiffe beim Sieg (\xD8)</h3>${barChart(qual(st).filter((s) => s.survAvg != null).sort((a, b) => b.survAvg - a.survAvg).map((s) => ({ label: s.name, value: s.survAvg, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: `${s.close}\xD7 knapp mit nur einem Schiff` })))}
     <h3 class="sub-h">Siegquote, wenn man anf\xE4ngt</h3>${startRows.length ? barChart(startRows.sort((a, b) => b.value - a.value), { unit: " %", digits: 0, max: 100 }) : '<p class="empty">Wird angezeigt, sobald \u201Ehat angefangen\u201C eingetragen wird.</p>'}
     <h3 class="sub-h">Lieblingsziel</h3><ul class="kings">${st.filter((s) => s.fav).map((s) => `<li><span class="who">${g.avatar(s.player, "mini")}${esc(s.name)}</span><span class="k-cat">versenkt am h\xE4ufigsten</span><b>${esc(shipName(s.fav))} (${s.favN}\xD7)</b></li>`).join("")}</ul>
     <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${barChart([...st].filter((s) => s.streak).sort((a, b) => b.streak - a.streak).map((s) => ({ label: s.name, value: s.streak, icon: g.avatar(s.player, "mini"), color: g.colorOf(s.id), note: s.current ? `aktuell ${s.current}` : "" })), { digits: 0 })}
@@ -5001,7 +5020,7 @@
     const st = kStats(ms);
     const T = (title, key, fmt, opts = {}) => {
       const r = top(st, key, opts);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(kg, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(kg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
     };
     const kind = v === "all" ? "all" : kvOf(v).kind;
     let tiles;
@@ -5116,16 +5135,16 @@
         <h3 class="sub-h">Siege im Zeitverlauf</h3>${lineChart(series, { yLabel: "Siege gesamt", xLabels: ms.map((m) => fmtDate(m.date, { day: "2-digit", month: "2-digit" })) })}
         <h3 class="sub-h">Lieblingsspiel je Spieler</h3><ul class="kings">${st.filter((s) => s.favV).map((s) => `<li><span class="who">${kg.avatar(s, "mini")}${esc(s.name)}</span><span class="k-cat">spielt am liebsten</span><b>${esc(kName(s.favV))} (${s.byV[s.favV].g}\xD7)</b></li>`).join("")}</ul>`;
     } else if (kind === "order") {
-      more = `<h3 class="sub-h">\xD8 Platz (kleiner ist besser)</h3>${bar([...st].filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), "avgPlace", { note: (s) => plural(s.placeN, "Partie", "Partien") })}
+      more = `<h3 class="sub-h">\xD8 Platz (kleiner ist besser)</h3>${bar([...qual(st)].filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), "avgPlace", { note: (s) => plural(s.placeN, "Partie", "Partien") })}
         <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${bar([...st].filter((s) => s.streak).sort((a, b) => b.streak - a.streak), "streak", { digits: 0, note: (s) => s.current ? `aktuell ${s.current}` : "" })}`;
     } else if (kind === "shithead") {
-      more = `<h3 class="sub-h">Shit-Head-Quote</h3>${bar([...st].sort((a, b) => b.shitRate - a.shitRate), "", { val: (s) => (s.shitRate || 0) * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.shits} von ${s.shitG}` })}
+      more = `<h3 class="sub-h">Shit-Head-Quote</h3>${bar([...qual(st)].sort((a, b) => b.shitRate - a.shitRate), "", { val: (s) => (s.shitRate || 0) * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.shits} von ${s.shitG}` })}
         <h3 class="sub-h">Zuerst raus</h3>${st.some((s) => s.firsts) ? bar([...st].filter((s) => s.firsts).sort((a, b) => b.firsts - a.firsts), "firsts", { digits: 0 }) : '<p class="empty">Wird angezeigt, sobald ihr „zuerst raus“ eintragt.</p>'}`;
     } else if (kind === "arschloch") {
       const COL = { P: "#D4A017", VP: "#9DB36B", V: "#8E9AAF", VA: "#C9785D", A: "#7A3B2E" };
       more = `<h3 class="sub-h">Titel je Spieler</h3><div class="titles">${st.filter((s) => s.arRounds).map((s) => `<div class="t-row"><span class="who">${kg.avatar(s, "mini")}${esc(s.name)}</span>${stackBar([["P", "Pr\xE4sident", s.pres], ["VP", "Vize-Pr\xE4sident", s.vp], ["V", "Volk", s.volk], ["VA", "Vize-Arschloch", s.va], ["A", "Arschloch", s.ass]].map(([k, l, val]) => ({ label: l, value: val, color: COL[k] })), { label: s.name })}</div>`).join("")}</div>
         <div class="legend">${[["P", "Pr\xE4sident"], ["VP", "Vize-Pr\xE4sident"], ["V", "Volk"], ["VA", "Vize-Arschloch"], ["A", "Arschloch"]].map(([k, l]) => `<span><i style="background:${COL[k]}"></i>${l}</span>`).join("")}</div>
-        <h3 class="sub-h">Pr\xE4sidenten-Quote</h3>${bar([...st].filter((s) => s.arRounds).sort((a, b) => b.presRate - a.presRate), "", { val: (s) => s.presRate * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.pres} von ${s.arRounds} Runden` })}
+        <h3 class="sub-h">Pr\xE4sidenten-Quote</h3>${bar([...qual(st)].filter((s) => s.arRounds).sort((a, b) => b.presRate - a.presRate), "", { val: (s) => s.presRate * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.pres} von ${s.arRounds} Runden` })}
         <h3 class="sub-h">Rangpunkte im Verlauf</h3>${trendChart(kg, ms, (m, id) => m.totals?.[id], { colors: (id) => kg.colorOf(id), label: "Rangpunkte" })}`;
     } else if (kind === "canasta") {
       more = `<h3 class="sub-h">Endst\xE4nde im Verlauf</h3>${trendChart(kg, ms, (m, id) => m.totals?.[id], { colors: (id) => kg.colorOf(id), label: "Punkte" })}
@@ -5136,13 +5155,13 @@
       st.forEach((s) => Object.entries(s.sTypes).forEach(([k, n]) => all[k] = (all[k] || 0) + n));
       const TC = { karo: "#E0632A", herz: "#C8102E", pik: "#2F7D5B", kreuz: "#1D1D22", grand: "#D4A017", null: "#8E9AAF" };
       more = `<h3 class="sub-h">Gespielte Spiele</h3>${stackBar(Object.entries(all).map(([k, n]) => ({ label: SKT[k].n, value: n, color: TC[k] })), { label: "Spielarten" })}<div class="legend">${Object.keys(all).map((k) => `<span><i style="background:${TC[k]}"></i>${SKT[k].n}</span>`).join("")}</div>
-        <h3 class="sub-h">Gewonnen als Alleinspieler</h3>${bar([...st].filter((s) => s.sDecl).sort((a, b) => b.sRate - a.sRate), "", { val: (s) => s.sRate * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.sWon} von ${s.sDecl} Spielen` })}
+        <h3 class="sub-h">Gewonnen als Alleinspieler</h3>${bar(qual(st, "sRate").sort((a, b) => b.sRate - a.sRate), "", { val: (s) => s.sRate * 100, unit: " %", digits: 0, max: 100, note: (s) => `${s.sWon} von ${s.sDecl} Spielen` })}
         <h3 class="sub-h">Lieblingsspiel</h3><ul class="kings">${st.filter((s) => s.favType).map((s) => `<li><span class="who">${kg.avatar(s, "mini")}${esc(s.name)}</span><span class="k-cat">spielt am liebsten</span><b>${SKT[s.favType].n} (${s.favTypeN}\xD7)</b></li>`).join("")}</ul>
         <h3 class="sub-h">Endst\xE4nde im Verlauf</h3>${trendChart(kg, ms, (m, id) => m.totals?.[id], { colors: (id) => kg.colorOf(id), label: "Punkte" })}`;
     } else {
-      more = `<h3 class="sub-h">\xD8 verlorene Leben pro Partie</h3>${bar([...st].filter((s) => s.lostAvg != null).sort((a, b) => a.lostAvg - b.lostAvg), "lostAvg", { note: () => "weniger ist besser" })}
+      more = `<h3 class="sub-h">\xD8 verlorene Leben pro Partie</h3>${bar([...qual(st)].filter((s) => s.lostAvg != null).sort((a, b) => a.lostAvg - b.lostAvg), "lostAvg", { note: () => "weniger ist besser" })}
         <h3 class="sub-h">Feuer (drei Asse)</h3>${st.some((s) => s.fires) ? bar([...st].filter((s) => s.fires).sort((a, b) => b.fires - a.fires), "fires", { digits: 0 }) : '<p class="empty">Noch kein Feuer.</p>'}
-        <h3 class="sub-h">\xD8 Platz</h3>${bar([...st].filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), "avgPlace", { note: () => "kleiner ist besser" })}`;
+        <h3 class="sub-h">\xD8 Platz</h3>${bar([...qual(st)].filter((s) => s.avgPlace != null).sort((a, b) => a.avgPlace - b.avgPlace), "avgPlace", { note: () => "kleiner ist besser" })}`;
     }
     el.innerHTML = `${head}
       <section class="panel"><h2 class="panel-title">${kind === "shithead" ? "Schande-Tabelle" : "Rangliste"}</h2>${leaderboard(kg, st, cols, { sort: sortKey })}${kind === "shithead" ? '<p class="hint">Sortiert nach Shit Heads – oben steht, wer am h\xE4ufigsten verloren hat.</p>' : ""}</section>
@@ -5383,7 +5402,7 @@
     const st = lStats(ms);
     const T = (title, key, fmt, opts = {}) => {
       const r = top(st, key, opts);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(lgg, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(lgg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
     };
     const tiles = [
       T("Meiste Siege", "wins", (v) => v),
@@ -5413,9 +5432,9 @@
     const R = st.filter((s) => s.rounds);
     const more = `
       <h3 class="sub-h">Endst\xE4nde im Verlauf</h3>${trendChart(lgg, ms, (m, id) => m.totals?.[id], { colors: (id) => lgg.colorOf(id), label: "Endstand" })}
-      <h3 class="sub-h">„Stop!“ gerufen</h3>${bar([...R].sort((a, b) => b.callRate - a.callRate), (s) => s.callRate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.calls} von ${s.rounds} Runden` })}
-      <h3 class="sub-h">\xD8 Karten in der Mitte pro Runde</h3>${bar([...R].sort((a, b) => b.avgMid - a.avgMid), (s) => s.avgMid)}
-      <h3 class="sub-h">\xD8 Rest im Ligretto-Stapel</h3>${bar([...R].sort((a, b) => a.avgRest - b.avgRest), (s) => s.avgRest, { note: () => "weniger ist besser" })}
+      <h3 class="sub-h">„Stop!“ gerufen</h3>${bar([...qual(R)].sort((a, b) => b.callRate - a.callRate), (s) => s.callRate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.calls} von ${s.rounds} Runden` })}
+      <h3 class="sub-h">\xD8 Karten in der Mitte pro Runde</h3>${bar([...qual(R)].sort((a, b) => b.avgMid - a.avgMid), (s) => s.avgMid)}
+      <h3 class="sub-h">\xD8 Rest im Ligretto-Stapel</h3>${bar([...qual(R)].sort((a, b) => a.avgRest - b.avgRest), (s) => s.avgRest, { note: () => "weniger ist besser" })}
       <h3 class="sub-h">Schlechteste Runde</h3>${bar([...R].sort((a, b) => a.worstRound - b.worstRound), (s) => Math.abs(Math.min(0, s.worstRound)), { digits: 0, note: (s) => `${s.worstRound} Punkte` })}
       <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${bar([...st].filter((s) => s.streak).sort((a, b) => b.streak - a.streak), (s) => s.streak, { digits: 0, note: (s) => s.current ? `aktuell ${s.current}` : "" })}
       <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
@@ -5708,7 +5727,7 @@
     const st = ccStats(ms);
     const T = (title, key, fmt, opts = {}) => {
       const r = top(st, key, opts);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(ccg, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(ccg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
     };
     const tiles = [
       T("Meiste Siege", "wins", (v) => v),
@@ -5752,19 +5771,19 @@
       return `<tr><td class="l">${esc(n)}</td><td>${mm.length}</td><td>${fmtNum(kcAvg(wp), 0)}</td><td class="l">${esc(topW)}</td></tr>`;
     }).join("");
     const firsts = st.filter((s) => s.first);
-    const farmers = st.filter((s) => s.farmAvg != null);
+    const farmers = qual(st, "farmAvg").filter((s) => s.farmAvg != null);
     const more = `
       <h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(ccg, ms, (m, id) => m.totals?.[id], { colors: (id) => ccg.colorOf(id), label: "Punkte" })}
       ${firsts.length ? `<h3 class="sub-h">Als Erste:r \xFCber 50</h3>${bar([...firsts].sort((a, b) => b.first - a.first), (s) => s.first, { digits: 0, note: (s) => `${s.firstWin} davon gewonnen` })}` : ""}
-      <h3 class="sub-h">50er-Pl\xE4ttchen je Partie</h3>${bar([...st].sort((a, b) => b.laps / b.games - a.laps / a.games), (s) => s.laps / s.games, { note: (s) => `${s.laps} insgesamt` })}
+      <h3 class="sub-h">50er-Pl\xE4ttchen je Partie</h3>${bar([...qual(st)].sort((a, b) => b.laps / b.games - a.laps / a.games), (s) => s.laps / s.games, { note: (s) => `${s.laps} insgesamt` })}
       ${farmers.length ? `<h3 class="sub-h">\xD8 Wiesenpunkte (Bauern)</h3>${bar([...farmers].sort((a, b) => b.farmAvg - a.farmAvg), (s) => s.farmAvg, { color: "#5E8A36", note: (s) => `${plural(s.farmN, "Partie", "Partien")} \xB7 ${fmtPct(s.farmShare || 0)} der Punkte` })}` : ""}
-      <h3 class="sub-h">\xD8 Abstand zum Sieger</h3>${bar([...st].filter((s) => s.gap != null).sort((a, b) => a.gap - b.gap), (s) => s.gap, { note: () => "kleiner ist besser" })}
+      <h3 class="sub-h">\xD8 Abstand zum Sieger</h3>${bar([...qual(st)].filter((s) => s.gap != null).sort((a, b) => a.gap - b.gap), (s) => s.gap, { note: () => "kleiner ist besser" })}
       <h3 class="sub-h">\xD8 Punkte nach Spielerzahl</h3>${barChart(Object.entries(groups).sort((a, b) => a[0] - b[0]).map(([n, v]) => ({ label: `${n} Spieler`, value: v.reduce((a, b) => a + b, 0) / v.length, color: "#2E8B3A" })))}
       ${expRows ? `<h3 class="sub-h">Mit welchen Erweiterungen?</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Erweiterung</th><th>Partien</th><th>\xD8 Siegerpunkte</th><th class="l">Meiste Siege</th></tr></thead><tbody>${expRows}</tbody></table></div><p class="hint">Eine Partie mit mehreren Erweiterungen z\xE4hlt bei jeder mit.</p>` : ""}
       <h3 class="sub-h">L\xE4ngste Siegesserie</h3>${bar([...st].filter((s) => s.streak).sort((a, b) => b.streak - a.streak), (s) => s.streak, { digits: 0, note: (s) => s.current ? `aktuell ${s.current}` : "" })}
       <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
     el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(ccg, st, cols)}<p class="hint">Sortiert nach Siegen. Bei Gleichstand gewinnen alle mit den meisten Punkten.</p></section>
-      <section class="panel"><h2 class="panel-title">\xD8 Punkte</h2>${bar([...st].sort((a, b) => b.avg - a.avg), (s) => s.avg, { note: (s) => `Rekord ${s.best}` })}</section>
+      <section class="panel"><h2 class="panel-title">\xD8 Punkte</h2>${bar([...qual(st)].sort((a, b) => b.avg - a.avg), (s) => s.avg, { note: (s) => `Rekord ${s.best}` })}</section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
     h2hBlock($("#h2h", el), ccg, ms);
   }
@@ -5915,7 +5934,7 @@
   }
   var sdT = (st) => (title, key, fmt, opts = {}) => {
     const r = top(st, key, opts);
-    return statTile(title, r ? fmt(r.value) : "–", r ? whoList(sdg, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+    return statTile(title, r ? fmt(r.value) : "–", r ? whoList(sdg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
   };
   function sdDaily(ms, max = 7) {
     const days = sdDays(ms).slice(0, max);
@@ -5971,12 +5990,12 @@
       const num = (v) => v == null ? "–" : fmtNum(v);
       const cols = [{ key: "games", label: "Gespielt" }, { key: "solved", label: "Gel\xF6st" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "perfect", label: "Perfekt" }, { key: "fastest", label: "Best", fmt: (v) => v == null ? "–" : sdTime(v) }, { key: "avgMist", label: "\xD8 Fehler", fmt: num }];
       const bars = (rows, val, o = {}) => barChart(rows.map((s) => ({ label: s.name, value: val(s), icon: sdg.avatar(s.player, "mini"), color: sdg.colorOf(s.id), note: o.note ? o.note(s) : "" })), { digits: o.digits ?? 1, unit: o.unit || "", max: o.max });
-      const avgRows = SD_LV.map(([k, n]) => { const xs = st.filter((s) => s["avg_" + k] != null); return xs.length ? `<h3 class="sub-h">\xD8 Zeit ${n} <small class="muted">\xB7 Minuten</small></h3>${bars(xs.sort((a, b) => a["avg_" + k] - b["avg_" + k]), (s) => s["avg_" + k] / 60, { note: (s) => `Best ${sdTime(s["best_" + k])} \xB7 ${s.lv[k].s} gel\xF6st` })}` : ""; }).join("");
+      const avgRows = SD_LV.map(([k, n]) => { const xs = qual(st).filter((s) => s["avg_" + k] != null); return xs.length ? `<h3 class="sub-h">\xD8 Zeit ${n} <small class="muted">\xB7 Minuten</small></h3>${bars(xs.sort((a, b) => a["avg_" + k] - b["avg_" + k]), (s) => s["avg_" + k] / 60, { note: (s) => `Best ${sdTime(s["best_" + k])} \xB7 ${s.lv[k].s} gel\xF6st` })}` : ""; }).join("");
       const timed = ms.filter((m) => sdOk(m) && !m.daily);
       const more = `
         <h3 class="sub-h">Tagesr\xE4tsel der letzten 14 Tage</h3>${sdDaily(sdAll(), 14)}
         ${avgRows}
-        ${st.some((s) => s.perfRate != null) ? `<h3 class="sub-h">Anteil perfekt gel\xF6st</h3>${bars(st.filter((s) => s.perfRate != null).sort((a, b) => b.perfRate - a.perfRate), (s) => s.perfRate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.perfect} von ${s.solved}` })}` : ""}
+        ${st.some((s) => s.perfRate != null) ? `<h3 class="sub-h">Anteil perfekt gel\xF6st</h3>${bars(qual(st).filter((s) => s.perfRate != null).sort((a, b) => b.perfRate - a.perfRate), (s) => s.perfRate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.perfect} von ${s.solved}` })}` : ""}
         <h3 class="sub-h">Hinweise insgesamt</h3>${bars([...st].sort((a, b) => a.hints - b.hints), (s) => s.hints, { digits: 0, note: () => "weniger ist besser" })}
         ${timed.length > 1 ? `<h3 class="sub-h">Zeiten im Verlauf <small class="muted">\xB7 Minuten</small></h3>${trendChart(sdg, timed, (m, id) => m.players?.[0] === id ? sdSec(m) / 60 : null, { colors: (id) => sdg.colorOf(id), label: "Minuten" })}` : ""}
         ${st.some((s) => s.offline) ? `<h3 class="sub-h">Offline gespielt</h3>${bars(st.filter((s) => s.offline).sort((a, b) => b.offline - a.offline), (s) => s.offline, { digits: 0, note: (s) => `von ${s.games}` })}` : ""}`;
@@ -6092,7 +6111,7 @@
   }
   var tqT = (g, st) => (title, key, fmt, opts = {}) => {
     const r = top(st, key, opts);
-    return statTile(title, r ? fmt(r.value) : "–", r ? whoList(g, r.who) : '<span class="muted">noch niemand</span>', opts.note || "");
+    return statTile(title, r ? fmt(r.value) : "–", r ? whoList(g, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, opts.note));
   };
   function qzDashboard(el, ctx) {
     const ms = qzAll();
@@ -6120,8 +6139,8 @@
     const cols = [{ key: "games", label: "Gespielt" }, { key: "wins", label: "Siege" }, { key: "avg", label: "\xD8 richtig", fmt: (v) => fmtNum(v) }, { key: "best", label: "Best" }, { key: "perfect", label: "10/10" }, { key: "avgSec", label: "\xD8 Zeit", fmt: (v) => v == null ? "–" : sdTime(v) }];
     const bars = (rows, val, o = {}) => barChart(rows.map((s) => ({ label: s.name, value: val(s), icon: qzg.avatar(s.player, "mini"), color: qzg.colorOf(s.id), note: o.note ? o.note(s) : "" })), { digits: o.digits ?? 1, unit: o.unit || "", max: o.max });
     const more = `<h3 class="sub-h">Tageswertung der letzten 14 Tage</h3>${tqDaysHtml(qzg, qzDays(ms).slice(0, 28), qzVal, "")}
-      <h3 class="sub-h">Trefferquote</h3>${bars([...st].sort((a, b) => b.rate - a.rate), (s) => s.rate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.pts} von ${s.games * 10}` })}
-      <h3 class="sub-h">\xD8 Zeit <small class="muted">\xB7 Minuten</small></h3>${bars([...st].sort((a, b) => a.avgSec - b.avgSec), (s) => s.avgSec / 60, { note: () => "weniger ist schneller" })}
+      <h3 class="sub-h">Trefferquote</h3>${bars([...qual(st)].sort((a, b) => b.rate - a.rate), (s) => s.rate * 100, { unit: " %", digits: 0, max: 100, note: (s) => `${s.pts} von ${s.games * 10}` })}
+      <h3 class="sub-h">\xD8 Zeit <small class="muted">\xB7 Minuten</small></h3>${bars([...qual(st)].sort((a, b) => a.avgSec - b.avgSec), (s) => s.avgSec / 60, { note: () => "weniger ist schneller" })}
       ${["news", "wissen"].map((k) => { const km = ms.filter((m) => tqKind(m) === k); return km.length > 1 ? `<h3 class="sub-h">Richtige im Verlauf <small class="muted">\xB7 ${TQ_KIND[k]}</small></h3>${trendChart(qzg, km, (m, id) => m.players?.[0] === id ? qzScore(m) : null, { colors: (id) => qzg.colorOf(id), label: "richtig", byDay: tqDayOf })}` : ""; }).join("")}`;
     el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(qzg, st, cols, { sort: "wins" })}<p class="hint">Sieg = Tagessieger unter allen, die an dem Tag gespielt haben.</p></section>
       <section class="panel">${details("Mehr Statistiken", more)}</section>`;
@@ -6558,7 +6577,7 @@
     const ms = hmList(), st = hmStats(ms), solo = hmView.mode === "solo", d = draft.get("harmonies");
     const T = (title, key, fmt, o = {}) => {
       const r = top(st, key, o);
-      return r || !o.opt ? statTile(title, r ? fmt(r.value) : "–", r ? whoList(hmg, r.who) : '<span class="muted">noch niemand</span>', o.note || "") : "";
+      return r || !o.opt ? statTile(title, r ? fmt(r.value) : "–", r ? whoList(hmg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, key, o.note)) : "";
     };
     const pos = (k) => ({ filter: (s) => s[k] > 0, opt: true });
     let rec = null;
@@ -6576,7 +6595,7 @@
       T("Hoch hinaus", "tall", (v) => v, { ...pos("tall"), note: "Bäume und Berge der Höhe 3" }),
       T("Meiste Tierwürfel", "cubes", (v) => v, { ...pos("cubes"), note: "in einer Partie" })
     ].join("")}</div>
-    <section class="panel"><h2 class="panel-title">Wer punktet womit?</h2><ul class="hm-mix">${[...st].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${hmav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${hmBar(s.cat)}</li>`).join("")}</ul>${hmLegend(ms.some((m) => m.spirits))}</section>
+    <section class="panel"><h2 class="panel-title">Wer punktet womit?</h2>${qualOnly(st, `<ul class="hm-mix">${[...qual(st)].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${hmav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${hmBar(s.cat)}</li>`).join("")}</ul>${hmLegend(ms.some((m) => m.spirits))}`)}</section>
     <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => `<div class="mini-hist"><span class="hist-date">${fmtDate(m.date)} · ${(m.tags || []).slice(1).map(esc).join(" · ")}</span>${hmLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Für diese Auswahl gibt es noch keine Partie.</p>${d ? "" : '<button class="btn btn-primary" type="button" data-new>Partie eintragen</button>'}</div>`}`;
     hmBind(el, () => hmDash(el, ctx));
     $$("[data-new]", el).forEach((b) => b.onclick = () => ctx.go("neu"));
@@ -6590,7 +6609,7 @@
     }
     const num = (v) => fmtNum(v), cats = HM_CATS.filter((c) => c.key !== "geist" || ms.some((m) => m.spirits));
     const cols = [{ key: "games", label: "Partien" }, ...solo ? [] : [{ key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }], { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }, ...solo ? [{ key: "sunAvg", label: "Ø Sonnen", fmt: num }, { key: "sunBest", label: "Meiste Sonnen" }] : []];
-    const max = Object.fromEntries(cats.map((c) => [c.key, Math.max(...st.map((s) => s.cat[c.key]))]));
+    const max = Object.fromEntries(cats.map((c) => [c.key, Math.max(...qual(st).map((s) => s.cat[c.key]))]));
     const bar = (l, val, note, o = {}) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: hmav(s.id), color: hmg.colorOf(s.id), note: note ? note(s) : "" })), { digits: 1, ...o });
     const sides = ["A", "B"].map((k) => {
       const v = ms.filter((m) => m.side === k).flatMap((m) => Object.values(m.totals));
@@ -6607,18 +6626,18 @@
     }));
     const spirits = Object.entries(G).sort((a, b) => b[1].n - a[1].n), streaks = st.filter((s) => s.streak);
     const more = `<h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(hmg, ms, (m, id) => m.totals?.[id], { colors: (id) => hmg.colorOf(id), label: "Punkte" })}
-      <h3 class="sub-h">Anteil der Landschaft an den Punkten</h3>${bar(st.filter((s) => s.land != null), (s) => s.land * 100, null, { unit: " %", digits: 0, max: 100 })}
+      <h3 class="sub-h">Anteil der Landschaft an den Punkten</h3>${bar(qual(st).filter((s) => s.land != null), (s) => s.land * 100, null, { unit: " %", digits: 0, max: 100 })}
       <h3 class="sub-h">Rekorde je Bereich</h3><ul class="kings">${cats.map((c) => {
       const b = st.reduce((a, s) => s.catBest[c.key] > a.catBest[c.key] ? s : a);
       return `<li>${hmIcon(c.key)}<span class="k-cat">${c.name}</span><span class="who">${hmav(b.id)}${esc(b.name)}</span><b>${b.catBest[c.key]}</b></li>`;
     }).join("")}</ul>
-      <h3 class="sub-h">Tierkarten mit Punkten je Partie</h3>${bar(st, (s) => s.cards ?? 0)}
+      <h3 class="sub-h">Tierkarten mit Punkten je Partie</h3>${bar(qual(st), (s) => s.cards ?? 0)}
       ${sides.length > 1 ? `<h3 class="sub-h">Ø Punkte je Planseite</h3>${barChart(sides)}` : ""}
       ${spirits.length ? `<h3 class="sub-h">Naturgeister</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Karte</th><th>Gewählt</th><th>Würfel gelegt</th><th>Ø Punkte</th></tr></thead><tbody>${spirits.map(([k, g2]) => `<tr><td class="l">${HM_GEISTER[k].n}</td><td>${g2.n}</td><td>${g2.ok}</td><td>${fmtNum(g2.pts / g2.n)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${solo ? "" : `${streaks.length ? `<h3 class="sub-h">Längste Siegesserie</h3>${bar(streaks, (s) => s.streak, (s) => s.current ? `aktuell ${s.current}` : "", { digits: 0 })}` : ""}<h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`}`;
     el.innerHTML = `${hmFilter()}<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(hmg, st, cols, { sort: solo ? "sunAvg" : "wins" })}</section>
     ${solo ? `<section class="panel"><h2 class="panel-title">So gibt es Sonnen</h2><div class="hm-suntab">${HM_SUN.map((v, i) => `<span><b>${v}</b>${hmSunIc}${i + 1}</span>`).join("")}</div><p class="hint">Dazu +1 für Seite A, +2 ohne Naturgeist oder +1 mit einem Naturgeist, der Gruppen wertet (Löwe, Schmetterling, Rabe, Storch, Libelle).</p></section>` : ""}
-    <section class="panel"><h2 class="panel-title">Ø Punkte je Bereich</h2><div class="table-wrap"><table class="lb cat-t hm-t"><thead><tr><th class="l">Spieler</th>${cats.map((c) => `<th title="${c.name}">${hmIcon(c.key)}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${hmav(s.id)}<span class="nm">${esc(s.name)}</span></td>${cats.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Fett = bester Wert.</p></section>
+    <section class="panel"><h2 class="panel-title">Ø Punkte je Bereich</h2>${qualOnly(st, `<div class="table-wrap"><table class="lb cat-t hm-t"><thead><tr><th class="l">Spieler</th>${cats.map((c) => `<th title="${c.name}">${hmIcon(c.key)}<span class="sr">${c.name}</span></th>`).join("")}</tr></thead><tbody>${qual(st).map((s) => `<tr><td class="l">${hmav(s.id)}<span class="nm">${esc(s.name)}</span></td>${cats.map((c) => `<td class="${max[c.key] > 0 && s.cat[c.key] === max[c.key] ? "best" : ""}">${fmtNum(s.cat[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Fett = bester Wert.</p>`)}</section>
     <section class="panel">${details("Mehr Statistiken", more)}</section>`;
     hmBind(el, () => hmStat(el, ctx));
     const h = $("#h2h", el);
@@ -6912,7 +6931,7 @@
     const ms = vgList(), st = vgStats(ms), d = draft.get("voegel");
     const T = (title, k, fmt, o = {}) => {
       const r = top(st, k, o);
-      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(vgg, r.who) : '<span class="muted">noch niemand</span>', o.note || "");
+      return statTile(title, r ? fmt(r.value) : "–", r ? whoList(vgg, r.who) : '<span class="muted">noch niemand</span>', tileNote(st, k, o.note));
     };
     const pos = (k) => ({ filter: (s) => s[k] > 0 });
     let rec = null;
@@ -6931,7 +6950,7 @@
       T("Pechvogel", "threatAvg", (v) => `Ø ${fmtNum(v)}`, { ...pos("threatAvg"), note: "Bedrohungen je Partie" }),
       T("Ohne Bedrohung", "clean", (v) => `${v}×`, { ...pos("clean"), note: "Partien ganz ohne" })
     ].join("")}</div>
-    <section class="panel"><h2 class="panel-title">Woher kommen die Punkte?</h2><ul class="hm-mix">${[...st].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${vgav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${vgBar(s.cat)}</li>`).join("")}</ul>${vgLegend()}</section>
+    <section class="panel"><h2 class="panel-title">Woher kommen die Punkte?</h2>${qualOnly(st, `<ul class="hm-mix">${[...qual(st)].sort((a, b) => b.avg - a.avg).map((s) => `<li><span class="who">${vgav(s.id)}${esc(s.name)}</span><b>Ø ${fmtNum(s.avg)}</b>${vgBar(s.cat)}</li>`).join("")}</ul>${vgLegend()}`)}</section>
     <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 3).map((m) => `<div class="mini-hist"><span class="hist-date">${[fmtDate(m.date), ...(m.tags || []).slice(1).map(esc)].join(" · ")}</span>${vgLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Partien</button></section>` : `<div class="empty-state panel"><p>Noch keine Partie eingetragen.</p>${d ? "" : '<button class="btn btn-primary" type="button" data-new>Partie eintragen</button>'}</div>`}`;
     $$("[data-new]", el).forEach((b) => b.onclick = () => ctx.go("neu"));
     if (ms.length) $("[data-all]", el).onclick = () => ctx.go("verlauf");
@@ -6941,13 +6960,13 @@
     if (!ms.length) return void (el.innerHTML = '<div class="empty-state panel"><p>Noch keine Partien.</p></div>');
     const num = (v) => fmtNum(v);
     const cols = [{ key: "games", label: "Partien" }, { key: "wins", label: "Siege" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "avg", label: "Ø Punkte", fmt: num }, { key: "best", label: "Rekord" }];
-    const mx = VG_W.map((_, c) => Math.max(...st.map((s) => s.col[c])));
+    const mx = VG_W.map((_, c) => Math.max(...qual(st).map((s) => s.col[c])));
     const bar = (l, val, note, o = {}) => barChart([...l].sort((a, b) => val(b) - val(a)).map((s) => ({ label: s.name, value: val(s), icon: vgav(s.id), color: vgg.colorOf(s.id), note: note ? note(s) : "" })), { digits: 1, ...o });
     const groups = {}, streaks = st.filter((s) => s.streak), full = st.filter((s) => s.fulls);
     ms.forEach((m) => (groups[m.players.length] ||= []).push(...Object.values(m.totals || {})));
     const more = `<h3 class="sub-h">Punkte im Verlauf</h3>${trendChart(vgg, ms, (m, id) => m.totals?.[id], { colors: (id) => vgg.colorOf(id), label: "Punkte" })}
-      <h3 class="sub-h">Vögel in der Auslage (Ø von 21)</h3>${bar(st, (s) => s.birds ?? 0, null, { max: 21 })}
-      <h3 class="sub-h">Bedrohungen je Partie (Ø)</h3>${bar(st, (s) => s.threatAvg ?? 0, (s) => `${s.threats} insgesamt`)}
+      <h3 class="sub-h">Vögel in der Auslage (Ø von 21)</h3>${bar(qual(st), (s) => s.birds ?? 0, null, { max: 21 })}
+      <h3 class="sub-h">Bedrohungen je Partie (Ø)</h3>${bar(qual(st), (s) => s.threatAvg ?? 0, (s) => `${s.threats} insgesamt`)}
       <h3 class="sub-h">Aufgewertete Vögel</h3>${bar(st, (s) => s.protect, (s) => plural(s.trios, "Drilling", "Drillinge"), { digits: 0 })}
       <h3 class="sub-h">Artenschutzmedaillen</h3>${bar(st, (s) => s.medals, null, { digits: 0 })}
       ${full.length ? `<h3 class="sub-h">Volle Auslage ohne Bedrohung</h3>${bar(full, (s) => s.fulls, null, { digits: 0 })}` : ""}
@@ -6955,7 +6974,7 @@
       <h3 class="sub-h">Ø Punkte nach Spielerzahl</h3>${barChart(Object.entries(groups).sort().map(([n, v]) => ({ label: `${n} Spieler`, value: kcAvg(v), note: plural(v.length / +n, "Partie", "Partien") })))}
       <h3 class="sub-h">Kopf an Kopf</h3><div id="h2h"></div>`;
     el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(vgg, st, cols, { sort: "wins" })}</section>
-    <section class="panel"><h2 class="panel-title">Ø Punkte je Wunder</h2><div class="table-wrap"><table class="lb cat-t vg-t"><thead><tr><th class="l">Spieler</th>${VG_W.map(([k, n]) => `<th title="${n}">${vgSym(k)}<span class="sr">${n}</span></th>`).join("")}</tr></thead><tbody>${st.map((s) => `<tr><td class="l">${vgav(s.id)}<span class="nm">${esc(s.name)}</span></td>${s.col.map((v, c) => `<td class="${mx[c] > 0 && v === mx[c] ? "best" : ""}">${fmtNum(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Von links: ${VG_W.map((w) => w[1]).join(", ")}. Fett = bester Wert.</p></section>
+    <section class="panel"><h2 class="panel-title">Ø Punkte je Wunder</h2>${qualOnly(st, `<div class="table-wrap"><table class="lb cat-t vg-t"><thead><tr><th class="l">Spieler</th>${VG_W.map(([k, n]) => `<th title="${n}">${vgSym(k)}<span class="sr">${n}</span></th>`).join("")}</tr></thead><tbody>${qual(st).map((s) => `<tr><td class="l">${vgav(s.id)}<span class="nm">${esc(s.name)}</span></td>${s.col.map((v, c) => `<td class="${mx[c] > 0 && v === mx[c] ? "best" : ""}">${fmtNum(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Von links: ${VG_W.map((w) => w[1]).join(", ")}. Fett = bester Wert.</p>`)}</section>
     <section class="panel">${details("Mehr Statistiken", more)}</section>`;
     h2hBlock($("#h2h", el), vgg, ms);
   }
@@ -7011,7 +7030,7 @@
     const st = [...P.values()].map((s) => {
       const gs = Object.entries(s.byGame);
       const fav = gs.sort((a, b) => b[1].games - a[1].games)[0];
-      const best = gs.filter(([, v]) => v.decided >= 3).sort((a, b) => b[1].wins / b[1].decided - a[1].wins / a[1].decided)[0];
+      const best = gs.filter(([, v]) => v.decided >= 5).sort((a, b) => b[1].wins / b[1].decided - a[1].wins / a[1].decided)[0];
       return { ...s, rate: s.decided ? s.wins / s.decided : null, variety: gs.length, nights: s.dates.size, fav: fav?.[0], favN: fav?.[1].games, best: best?.[0], bestRate: best ? best[1].wins / best[1].decided : null };
     });
     const byDate = {};
@@ -7063,6 +7082,8 @@
       const r = topBy(key, filter);
       return tile(title, r ? fmt(r.v) : "\u2013", r ? r.w.map(who).join("") : '<span class="muted">noch niemand</span>', note);
     };
+    // Über alle Spiele: ab 10 Partien, bei Vielspielern bis 25
+    const minAll = Math.max(10, Math.min(25, Math.ceil(Math.max(0, ...st.map((s) => s.decided)) / 4)));
     const sorted = [...st].sort((a, b) => b.wins - a.wins || (b.rate ?? 0) - (a.rate ?? 0) || b.games - a.games);
     const gamesUsed = GAMES2.filter((g2) => ms.some((m) => m.game === g2.id));
     const maxCell = Math.max(1, ...st.flatMap((s) => Object.values(s.byGame).map((v) => v.games)));
@@ -7071,9 +7092,9 @@
       const v = s.byGame[g2.id];
       if (!v) return '<td class="gl-empty">\xB7</td>';
       const a = 0.12 + 0.6 * (v.games / maxCell);
-      return `<td style="background:rgba(28,27,25,${a.toFixed(2)});color:${a > 0.45 ? "#fff" : "inherit"}" title="${esc(s.name)} \xB7 ${esc(g2.name)}: ${v.games} Partien, ${v.wins} Siege">${v.games}${v.decided ? `<small>${Math.round(v.wins / v.decided * 100)}%</small>` : ""}</td>`;
+      return `<td style="background:rgba(28,27,25,${a.toFixed(2)});color:${a > 0.45 ? "#fff" : "inherit"}" title="${esc(s.name)} \xB7 ${esc(g2.name)}: ${v.games} Partien, ${v.wins} Siege">${v.games}${v.decided >= 3 ? `<small>${Math.round(v.wins / v.decided * 100)}%</small>` : ""}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>
-    <p class="hint">Zahl = Partien, darunter die Siegquote. Je dunkler, desto \xF6fter gespielt.</p>`;
+    <p class="hint">Zahl = Partien, darunter die Siegquote (ab 3 Partien). Je dunkler, desto \xF6fter gespielt.</p>`;
     app2.innerHTML = `
   <header class="hub-top">
     <a class="icon-btn" href="#/" aria-label="Zur\xFCck zur Spielauswahl">${backIcon2}</a>
@@ -7092,7 +7113,7 @@
     <h2 class="gl-h">Bestenliste \xFCber alle Spiele</h2>
     <div class="stats-grid">
       ${T("Meiste Siege", "wins", (v) => v)}
-      ${T("Beste Siegquote", "rate", fmtPct, (s) => s.decided >= 10, "ab 10 Partien mit Sieger")}
+      ${T("Beste Siegquote", "rate", fmtPct, (s) => s.decided >= minAll, `ab ${minAll} Partien mit Sieger`)}
       ${T("Meiste Partien", "games", (v) => v)}
       ${T("Allrounder", "variety", (v) => plural(v, "Spiel", "Spiele"), () => true, "die meisten verschiedenen Spiele")}
       ${T("Treueste Seele", "nights", (v) => plural(v, "Abend", "Abende"), () => true, "an den meisten Spieleabenden dabei")}
@@ -7103,13 +7124,13 @@
 
     <section class="panel"><h2 class="panel-title">Rangliste</h2>
       <div class="table-wrap"><table class="lb"><thead><tr><th class="l">Spieler</th><th>Partien</th><th>Siege</th><th>Quote</th><th>Spiele</th></tr></thead>
-      <tbody>${sorted.map((s, i) => `<tr><td class="l"><span class="rank">${i + 1}</span>${initial(s.id, s.name)}<span class="nm">${esc(s.name)}</span></td><td>${s.games}</td><td>${s.wins}</td><td>${s.rate == null ? "\u2013" : fmtPct(s.rate)}</td><td>${s.variety}</td></tr>`).join("")}</tbody></table></div>
-      <p class="hint">Siegquote z\xE4hlt nur Partien mit Sieger (ohne Solo-Partien und abgebrochene).</p>
+      <tbody>${sorted.map((s, i) => `<tr><td class="l"><span class="rank">${i + 1}</span>${initial(s.id, s.name)}<span class="nm">${esc(s.name)}</span></td><td>${s.games}</td><td>${s.wins}</td><td>${s.decided < minAll ? '<span class="muted">\u2013</span>' : fmtPct(s.rate)}</td><td>${s.variety}</td></tr>`).join("")}</tbody></table></div>
+      <p class="hint">Siegquote z\xE4hlt nur Partien mit Sieger (ohne Solo-Partien und abgebrochene) und erscheint ab ${minAll} Partien.</p>
     </section>
 
     <section class="panel"><h2 class="panel-title">Lieblings- und Paradespiele</h2>
       <ul class="kings gl-fav">${sorted.map((s) => `<li>${who(s)}<span class="gl-fv"><small>spielt am liebsten</small>${s.fav ? `${esc(gName(s.fav))} <span class="muted">(${s.favN}\xD7)</span>` : "\u2013"}</span><span class="gl-fv"><small>gewinnt am ehesten</small>${s.best ? `${esc(gName(s.best))} <span class="muted">${fmtPct(s.bestRate)}</span>` : '<span class="muted">noch offen</span>'}</span></li>`).join("")}</ul>
-      <p class="hint">\u201EGewinnt am ehesten\u201C: h\xF6chste Siegquote in einem Spiel mit mindestens 3 Partien.</p>
+      <p class="hint">\u201EGewinnt am ehesten\u201C: h\xF6chste Siegquote in einem Spiel mit mindestens 5 Partien.</p>
     </section>
 
     <section class="panel"><h2 class="panel-title">Wer regiert welches Spiel?</h2>
@@ -7132,7 +7153,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.6";
+  var APP_VERSION = "3.7";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
