@@ -119,7 +119,7 @@
   async function load() {
     const r = await call("load");
     store.players = r.players || [];
-    store.matches = r.matches || [];
+    store.matches = (r.matches || []).filter((m) => m.game !== "duell" || m.duell?.st === "fertig"); // laufende Kahlo-Duelle zählen noch nicht
     store.loaded = true;
     emit();
   }
@@ -836,6 +836,13 @@
 
   // js/games/rules.js
   var RULES = {
+    duell: { goal: "In 5 Runden mit je 4 Fragen mehr Punkte holen als der andere.", items: [
+      "Gespielt wird online in der App Kahlo-Duell, abwechselnd und wann ihr wollt. Fertige Duelle erscheinen von selbst hier.",
+      "Wer eine Runde eröffnet, wählt aus 4 von 26 Kategorien. Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
+      "Doppelzug: einmal pro Duell zählt eine Runde doppelt. 50:50: einmal pro Duell verschwinden zwei falsche Antworten.",
+      "Bei gleicher Punktzahl endet das Duell unentschieden. Wer aufgibt, verliert.",
+      "Training gegen den Computer wird nicht eingetragen."
+    ] },
     quiz: { goal: "Jeden Tag zwei Quizze: 10 Fragen zu den Nachrichten und 10 zum Allgemeinwissen. Meiste richtige Antworten gewinnt.", items: [
       "Gespielt wird in der App Kahlo-Quiz. Sie l\xE4uft nach dem ersten \xD6ffnen auch ohne Internet.",
       "Jeden Morgen um 6 Uhr gibt es zwei neue Quizze. Alle bekommen dieselben Fragen in derselben Reihenfolge, keine Frage kommt zweimal.",
@@ -6988,8 +6995,94 @@
   vgg.tabs = { dashboard: vgDash, neu: vgNeu, statistik: vgStat, verlauf: vgHist };
   var voegel_default = vgg;
 
+  // js/games/duell.js
+  // Kahlo-Duell läuft in der eigenen Online-App. Hier werden nur fertige Duelle ausgewertet.
+  var DU_CATS = { geo: "Erdkunde", his: "Geschichte", tie: "Tiere", nat: "Pflanzen & Natur", all: "Weltall", kor: "Körper & Gesundheit", phy: "Physik & Chemie", mat: "Zahlen & Logik", tec: "Technik & Erfindungen", com: "Computer & Internet", mus: "Musik", fil: "Film", ser: "Serien & TV", buc: "Bücher & Literatur", kun: "Kunst & Architektur", spo: "Sport", ess: "Essen & Trinken", spr: "Sprache & Wörter", myt: "Mythen & Sagen", bre: "Brett- & Kartenspiele", vid: "Videospiele", deu: "Deutschland", rei: "Reisen & Sehenswertes", mob: "Autos & Verkehr", wir: "Marken & Wirtschaft", fes: "Feste & Bräuche" };
+  var duLink = (label, cls = "") => `<a class="tq-online ${cls}" href="https://liviuweb.github.io/kahlo-duell/" target="_blank" rel="noopener">${label}${tqIco}</a>`;
+  var duRope = (cls = "") => `<svg class="du-rope ${cls}" viewBox="0 0 120 60" aria-hidden="true"><path d="M4 26H60" stroke="#FF6B4A" stroke-width="11" stroke-linecap="round"/><path d="M60 26H116" stroke="#FFC83D" stroke-width="11" stroke-linecap="round"/><path d="M12 31l6-10M24 31l6-10M36 31l6-10M78 31l6-10M90 31l6-10M102 31l6-10" stroke="#0F4A4C" stroke-width="2.4"/><path d="M53 32L46 54L60 46L74 54L67 32Z" fill="#fff"/><circle cx="60" cy="26" r="11" fill="#fff"/></svg>`;
+  var dug = {
+    id: "duell",
+    name: "Kahlo-Duell",
+    theme: "theme-tq theme-duell",
+    themeColor: "#DDEBE5",
+    dot: "#0F4A4C",
+    avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${tqTile(esc((p.name || playerName(p.id)).trim().charAt(0).toUpperCase()), pickFor("duell", TQ_PAL, p.id).c)}</span>`,
+    icons: { pal: TQ_PAL, current: (p) => pickFor("duell", TQ_PAL, p.id), render: (x) => tqTile("D", x.c) },
+    colorOf: (id) => pickFor("duell", TQ_PAL, id).c,
+    winIcon: () => tqTile("D", "#0F4A4C", "toast-tq"),
+    logoMark: () => duRope(),
+    logo: () => `<div class="lg-du">${duRope()}<span class="nm">Kahlo-Duell</span></div>`,
+    header: () => `${duRope("hd")}<h1 class="g-title">Kahlo-Duell</h1><p class="g-sub">Quizduelle zu zweit, online und abwechselnd.</p>${duLink("Duell spielen")}`
+  };
+  var duAll = () => matchesOf("duell");
+  // Punkte stehen in totals; bei Aufgabe zählt der Sieger, nicht der Punktestand
+  function duStats(ms) {
+    const st = perPlayer(ms);
+    for (const s of st) {
+      Object.assign(s, { player: { id: s.id, name: s.name }, draws: 0, right: 0, asked: 0, secs: 0, perfect: 0, cats: {} });
+      for (const m of ms) {
+        if (!m.players.includes(s.id)) continue;
+        if (!(m.winners || []).length) s.draws++;
+        for (const r of m.duell.rounds || []) {
+          const a = r.a?.[s.id];
+          if (!a) continue;
+          const ok = a.filter((x) => x[0] === 0).length, c = s.cats[r.cat] || (s.cats[r.cat] = { ok: 0, n: 0 });
+          s.right += ok; s.asked += a.length; c.ok += ok; c.n += a.length;
+          s.secs += a.reduce((t, x) => t + (+x[1] || 0), 0);
+          if (ok === a.length) s.perfect++;
+        }
+      }
+      s.losses = s.games - s.wins - s.draws;
+      s.quote = s.asked ? s.right / s.asked : null;
+      s.speed = s.asked ? s.secs / s.asked : null;
+    }
+    return st;
+  }
+  function duLine(m) {
+    const [a, b] = m.players, side = (id) => `<span class="who ${(m.winners || []).includes(id) ? "du-win" : ""}">${dug.avatar({ id, name: playerName(id, m) }, "mini")}${esc(playerName(id, m))}</span>`;
+    return `<div class="du-line">${side(a)}<b>${m.totals?.[a] ?? 0} : ${m.totals?.[b] ?? 0}</b>${side(b)}</div><p class="others">${m.duell.quit ? `${esc(playerName(m.duell.quit, m))} hat aufgegeben. ` : ""}${(m.duell.rounds || []).map((r) => esc(DU_CATS[r.cat] || r.cat)).join(", ")}</p>`;
+  }
+  var duEmpty = () => `<div class="empty-state panel"><p>Noch kein Duell beendet.</p><p class="hint">Gespielt wird in der App Kahlo-Duell. Fertige Duelle kommen von selbst hierher.</p>${duLink("Duell starten")}</div>`;
+  function duDashboard(el, ctx) {
+    const ms = duAll();
+    if (!ms.length) { el.innerHTML = `${rulesPanel(dug)}${duEmpty()}`; return; }
+    const st = duStats(ms), T = tqT(dug, st);
+    el.innerHTML = `${rulesPanel(dug)}<div class="stats-grid">${[
+      T("Meiste Siege", "wins", (v) => `${v}\xD7`, { filter: (s) => s.wins > 0 }),
+      T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" }),
+      T("Meiste Punkte", "best", (v) => v, { note: "in einem Duell" }),
+      T("Beste Trefferquote", "quote", fmtPct, { filter: (s) => s.asked >= 20, note: "richtige Antworten" }),
+      T("Perfekte Runden", "perfect", (v) => `${v}\xD7`, { filter: (s) => s.perfect > 0, note: "4 von 4" }),
+      T("Längste Siegesserie", "streak", (v) => `${v}\xD7`, { filter: (s) => s.streak > 1 })
+    ].join("")}</div>
+      <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 5).map((m) => `<div class="mini-hist"><span class="hist-date">${fmtDate(m.date)}</span>${duLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Duelle</button></section>`;
+    $("[data-all]", el).onclick = () => ctx.go("verlauf");
+  }
+  function duNeu(el) {
+    el.innerHTML = `${rulesPanel(dug)}<section class="panel sd-app"><div class="tq-big">${duRope()}</div><div><h2 class="panel-title">Kahlo-Duell spielt man in der App</h2><p>App öffnen, dich auswählen und jemanden herausfordern. Das Passwort ist dasselbe wie hier.</p>${duLink("Zum Kahlo-Duell")}</div></section>`;
+  }
+  function duStatistik(el) {
+    const ms = duAll();
+    if (!ms.length) { el.innerHTML = duEmpty(); return; }
+    const st = duStats(ms);
+    const cols = [{ key: "games", label: "Duelle" }, { key: "wins", label: "Siege" }, { key: "draws", label: "Remis" }, { key: "losses", label: "Verloren" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "quote", label: "Richtig", fmt: (v) => v == null ? "–" : fmtPct(v) }, { key: "speed", label: "\xD8 Sek.", fmt: (v) => v == null ? "–" : fmtNum(v) }];
+    const cats = st.map((s) => {
+      const l = Object.entries(s.cats).filter(([, c]) => c.n >= 4).sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n || b[1].n - a[1].n);
+      if (!l.length) return "";
+      const t = ([k, c]) => `${esc(DU_CATS[k] || k)} <small class="muted">${c.ok}/${c.n}</small>`;
+      return `<li>${dug.avatar(s.player, "mini")}<div><b>${esc(s.name)}</b><span>Stark: ${t(l[0])}</span>${l.length > 1 ? `<span>Schwach: ${t(l[l.length - 1])}</span>` : ""}</div></li>`;
+    }).join("");
+    el.innerHTML = `<section class="panel"><h2 class="panel-title">Rangliste</h2>${leaderboard(dug, st, cols)}</section>
+      <section class="panel"><h2 class="panel-title">Direkter Vergleich</h2><div data-h2h></div></section>
+      ${cats ? `<section class="panel"><h2 class="panel-title">Stärken und Schwächen</h2><ul class="du-cats">${cats}</ul></section>` : ""}`;
+    // Sieger statt Punkte vergleichen, damit Aufgaben richtig zählen
+    h2hBlock($("[data-h2h]", el), dug, ms.map((m) => ({ ...m, totals: null })));
+  }
+  dug.tabs = { dashboard: duDashboard, neu: duNeu, statistik: duStatistik, verlauf: (el, ctx) => historyList(el, ctx, { matches: duAll(), line: duLine, empty: duEmpty() }) };
+  var duell_default = dug;
+
   // js/games/registry.js
-  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, voegel_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default];
+  var GAMES = [floriferous_default, herbaceous_default, harmonies_default, voegel_default, skyjo_default, flip7_default, feuilles_default, virus_default, dog_default, wizard_default, dominion_default, catan_default, schiffe_default, karten_default, ligretto_default, carcassonne_default, sudoku_default, quiz_default, wordle_default, duell_default];
   var gameById = (id) => GAMES.find((g2) => g2.id === id);
 
   // js/global.js
@@ -7153,7 +7246,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.7";
+  var APP_VERSION = "3.8";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
