@@ -838,7 +838,7 @@
   var RULES = {
     duell: { goal: "In 6 Runden mit je 3 Fragen mehr Punkte holen als der andere.", items: [
       "Gespielt wird online in der App Kahlo-Duell, abwechselnd und wann ihr wollt. Fertige Duelle erscheinen von selbst hier.",
-      "Wer eine Runde eröffnet, wählt aus 3 von 26 Kategorien. Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
+      "Wer eine Runde eröffnet, dreht das Rad und wählt eine von 3 Kategorien (40 gibt es insgesamt). Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
       "Bei gleicher Punktzahl endet das Duell unentschieden. Wer aufgibt, verliert.",
       "Training gegen den Computer wird nicht eingetragen."
     ] },
@@ -6996,7 +6996,7 @@
 
   // js/games/duell.js
   // Kahlo-Duell läuft in der eigenen Online-App. Hier werden nur fertige Duelle ausgewertet.
-  var DU_CATS = { geo: "Erdkunde", his: "Geschichte", tie: "Tiere", nat: "Pflanzen & Natur", all: "Weltall", kor: "Körper & Gesundheit", phy: "Physik & Chemie", mat: "Zahlen & Logik", tec: "Technik & Erfindungen", com: "Computer & Internet", mus: "Musik", fil: "Film", ser: "Serien & TV", buc: "Bücher & Literatur", kun: "Kunst & Architektur", spo: "Sport", ess: "Essen & Trinken", spr: "Sprache & Wörter", myt: "Mythen & Sagen", bre: "Brett- & Kartenspiele", vid: "Videospiele", deu: "Deutschland", rei: "Reisen & Sehenswertes", mob: "Autos & Verkehr", wir: "Marken & Wirtschaft", fes: "Feste & Bräuche" };
+  var DU_CATS = { geo: "Erdkunde", his: "Geschichte", tie: "Tiere", nat: "Pflanzen & Natur", all: "Weltall", kor: "Körper & Gesundheit", phy: "Physik & Chemie", mat: "Zahlen & Logik", tec: "Technik & Erfindungen", com: "Computer & Internet", mus: "Musik", fil: "Film", ser: "Serien & TV", buc: "Bücher & Literatur", kun: "Kunst & Architektur", spo: "Sport", ess: "Essen & Trinken", spr: "Sprache & Wörter", myt: "Mythen & Sagen", bre: "Brett- & Kartenspiele", vid: "Videospiele", deu: "Deutschland", rei: "Reisen & Sehenswertes", mob: "Autos & Verkehr", wir: "Marken & Wirtschaft", fes: "Feste & Bräuche", ant: "Antike", mit: "Mittelalter", hau: "Hauptstädte", mee: "Meere & Ozeane", urz: "Urzeit & Dinosaurier", rel: "Religionen", pol: "Politik & Staat", phi: "Philosophie & Psychologie", fre: "Fremdwörter", the: "Theater, Oper & Tanz", mod: "Mode & Design", ent: "Entdecker & Abenteuer", kue: "Küchen der Welt", fus: "Fußball" };
   var duLink = (label, cls = "") => `<a class="tq-online ${cls}" href="https://liviuweb.github.io/kahlo-duell/" target="_blank" rel="noopener">${label}${tqIco}</a>`;
   var duRope = (cls = "") => `<svg class="du-rope ${cls}" viewBox="0 0 120 60" aria-hidden="true"><path d="M4 26H60" stroke="#FF6B4A" stroke-width="11" stroke-linecap="round"/><path d="M60 26H116" stroke="#FFC83D" stroke-width="11" stroke-linecap="round"/><path d="M12 31l6-10M24 31l6-10M36 31l6-10M78 31l6-10M90 31l6-10M102 31l6-10" stroke="#0F4A4C" stroke-width="2.4"/><path d="M53 32L46 54L60 46L74 54L67 32Z" fill="#fff"/><circle cx="60" cy="26" r="11" fill="#fff"/></svg>`;
   var dug = {
@@ -7245,7 +7245,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.9";
+  var APP_VERSION = "4.0";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
