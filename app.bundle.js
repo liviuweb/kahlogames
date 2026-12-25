@@ -836,10 +836,9 @@
 
   // js/games/rules.js
   var RULES = {
-    duell: { goal: "In 5 Runden mit je 4 Fragen mehr Punkte holen als der andere.", items: [
+    duell: { goal: "In 6 Runden mit je 3 Fragen mehr Punkte holen als der andere.", items: [
       "Gespielt wird online in der App Kahlo-Duell, abwechselnd und wann ihr wollt. Fertige Duelle erscheinen von selbst hier.",
-      "Wer eine Runde eröffnet, wählt aus 4 von 26 Kategorien. Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
-      "Doppelzug: einmal pro Duell zählt eine Runde doppelt. 50:50: einmal pro Duell verschwinden zwei falsche Antworten.",
+      "Wer eine Runde eröffnet, wählt aus 3 von 26 Kategorien. Beide bekommen dieselben Fragen und je Frage 20 Sekunden.",
       "Bei gleicher Punktzahl endet das Duell unentschieden. Wer aufgibt, verliert.",
       "Training gegen den Computer wird nicht eingetragen."
     ] },
@@ -7051,8 +7050,8 @@
       T("Meiste Siege", "wins", (v) => `${v}\xD7`, { filter: (s) => s.wins > 0 }),
       T("Beste Siegquote", "rate", fmtPct, { min: 3, note: "ab 3 Partien" }),
       T("Meiste Punkte", "best", (v) => v, { note: "in einem Duell" }),
-      T("Beste Trefferquote", "quote", fmtPct, { filter: (s) => s.asked >= 20, note: "richtige Antworten" }),
-      T("Perfekte Runden", "perfect", (v) => `${v}\xD7`, { filter: (s) => s.perfect > 0, note: "4 von 4" }),
+      T("Beste Trefferquote", "quote", fmtPct, { filter: (s) => s.asked >= 18, note: "richtige Antworten" }),
+      T("Perfekte Runden", "perfect", (v) => `${v}\xD7`, { filter: (s) => s.perfect > 0, note: "alle Fragen richtig" }),
       T("Längste Siegesserie", "streak", (v) => `${v}\xD7`, { filter: (s) => s.streak > 1 })
     ].join("")}</div>
       <section class="panel"><h2 class="panel-title">Zuletzt gespielt</h2>${[...ms].reverse().slice(0, 5).map((m) => `<div class="mini-hist"><span class="hist-date">${fmtDate(m.date)}</span>${duLine(m)}</div>`).join("")}<button class="btn btn-ghost wide" type="button" data-all>Alle Duelle</button></section>`;
@@ -7067,7 +7066,7 @@
     const st = duStats(ms);
     const cols = [{ key: "games", label: "Duelle" }, { key: "wins", label: "Siege" }, { key: "draws", label: "Remis" }, { key: "losses", label: "Verloren" }, { key: "rate", label: "Quote", fmt: fmtPct }, { key: "quote", label: "Richtig", fmt: (v) => v == null ? "–" : fmtPct(v) }, { key: "speed", label: "\xD8 Sek.", fmt: (v) => v == null ? "–" : fmtNum(v) }];
     const cats = st.map((s) => {
-      const l = Object.entries(s.cats).filter(([, c]) => c.n >= 4).sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n || b[1].n - a[1].n);
+      const l = Object.entries(s.cats).filter(([, c]) => c.n >= 3).sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n || b[1].n - a[1].n);
       if (!l.length) return "";
       const t = ([k, c]) => `${esc(DU_CATS[k] || k)} <small class="muted">${c.ok}/${c.n}</small>`;
       return `<li>${dug.avatar(s.player, "mini")}<div><b>${esc(s.name)}</b><span>Stark: ${t(l[0])}</span>${l.length > 1 ? `<span>Schwach: ${t(l[l.length - 1])}</span>` : ""}</div></li>`;
@@ -7246,7 +7245,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "3.8";
+  var APP_VERSION = "3.9";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {
