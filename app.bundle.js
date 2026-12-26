@@ -1044,6 +1044,16 @@
         "Kolonie 1 Punkt, Raumhafen 2 Punkte. Handelsstationen bringen Freundschaftskarten.",
         "Piraten besiegen und Eisplaneten terraformen bringt Medaillen (1 Punkt).",
         "Ausbauten am Mutterschiff: Kanonen, Frachtmodule, Antriebe."
+      ] },
+      mensch: { t: "Aufbruch der Menschheit", goal: "Als Erster 10 Siegpunkte im eigenen Zug.", items: [
+        "Für 3 bis 4 Spieler. Start in Afrika mit 3 Lagern und 1 Entdecker, dazu 1 Fell und 1 Knochen.",
+        "Würfeln: Jedes Lager an einem Feld mit der Zahl bringt 1 Rohstoff. Entdecker bringen nichts.",
+        "Eine 7: Wer mehr als 7 Karten hat, gibt die Hälfte ab. Neandertaler oder Säbelzahntiger zieht um, blockiert das Feld und man klaut 1 Karte.",
+        "Bauen: Entdecker (Fell, Fleisch), Entdecker bewegen (Fell oder Fleisch, 1 bis 3 Schritte), Lager (Fell, Knochen, Feuerstein). Tauschen mit dem Vorrat 3:1.",
+        "Fortschritt: 1. Stufe Feuerstein, 2. Knochen, 3. Knochen und Feuerstein, 4. Fleisch, Knochen und Feuerstein.",
+        "Je 1 Punkt: Lagerplatz-Plättchen, Jagd-Marker, Fortschritts-Marker (als Erster auf Stufe 4). Lager auf dem Plan zählen nicht.",
+        "Alle vier Lagerplatz-Farben: Der Erste bekommt 2 Punkte (Schnellster Sammler), jeder weitere 1 Punkt (Sammler).",
+        "Erfolgreichster Jäger (1 Punkt): ab 2 Entdeckungs-Plättchen. Er wechselt, sobald ein anderer mehr hat."
       ] }
     },
     schiffe: { goal: "Als Erster die ganze gegnerische Flotte versenken.", items: [
@@ -2662,6 +2672,8 @@
     const vOf = (m) => def.variantOf ? def.variantOf(m) : m?.variant;
     const CN = def.counters || null;
     const cnOn = (v) => !!CN && CN.variants.includes(v);
+    const SH = def.sheet || null;
+    const shOn = (v) => !!SH && SH.variants.includes(v);
     view3.src = "all";
     view3.mode = def.modes ? def.modes[0][0] : null;
     const soloMode = () => !!def.modes && view3.mode === "solo";
@@ -2742,8 +2754,11 @@
         awards: { ...e?.awards || {} },
         tie: e?.winners?.length > 1 ? "shared" : e?.winners?.[0] || null,
         cnt: CN ? JSON.parse(JSON.stringify(CN.get(e) || {})) : {},
-        end: CN && e ? CN.endOf(e) : "sp"
+        end: CN && e ? CN.endOf(e) : "sp",
+        sh: SH ? SH.get(e) : null,
+        shMode: SH && e && shOn(vOf(e)) && !SH.has(e) ? "sum" : "detail"
       };
+      const byTiles = () => shOn(S.variant) && S.shMode === "detail";
       theme(S.variant);
       el.innerHTML = `${rulesPanel(g2, S.variant)}${def.neuNote ? def.neuNote(e) : ""}<section class="panel"><div class="setup-grid">
         <label class="field"><span>Gespielt am</span><input type="date" id="sDate" value="${S.date}"></label>
@@ -2777,8 +2792,24 @@
           box.innerHTML = `<span class="field-label">${esc(unit)}</span><p class="hint">W\xE4hle mindestens ${def.min} Spieler.</p>`;
           return;
         }
+        const shBar = shOn(S.variant) ? `<div class="am-mode">${seg("shMode", SH.modes, S.shMode)}</div>` : "";
+        const bindMode = () => $('[data-seg="shMode"]', box)?.addEventListener("click", (ev) => {
+          const b = ev.target.closest("button");
+          if (!b) return;
+          S.shMode = b.dataset.v;
+          draw();
+        });
+        if (byTiles()) {
+          S.pts = SH.points(S.sh, P);
+          S.awards = SH.awards(S.sh, P);
+          box.innerHTML = `<h2 class="panel-title">${esc(unit)}</h2>${shBar}<div data-sheet></div><div id="sTie"></div>`;
+          bindMode();
+          SH.render($("[data-sheet]", box), { D: S.sh, P, name: (p) => playerName(p, e), avatar: (p, size) => g2.avatar({ id: p, name: playerName(p, e) }, size), change: draw });
+          tie();
+          return;
+        }
         const aw = awardsOf(S.variant);
-        box.innerHTML = `<h2 class="panel-title">${esc(unit)}</h2><div class="rinputs">${P.map((p) => `<div class="rin" data-p="${p}">
+        box.innerHTML = `<h2 class="panel-title">${esc(unit)}</h2>${shBar}<div class="rinputs">${P.map((p) => `<div class="rin" data-p="${p}">
           <span class="rin-name">${g2.avatar({ id: p, name: playerName(p, e) }, "dot")}${esc(playerName(p, e))}</span>
           <span class="rin-num">${def.negative ? `<button type="button" class="pm" data-pm="${p}" aria-label="Vorzeichen umdrehen">\xB1</button>` : ""}<input type="${def.negative ? "text" : "number"}" inputmode="numeric" pattern="-?[0-9]*" data-pts="${p}" value="${S.pts[p] ?? ""}" placeholder="0" aria-label="${esc(unit)} ${esc(playerName(p, e))}"></span>
         </div>`).join("")}</div>
@@ -2788,6 +2819,7 @@
           <div class="cn-end"><span class="field-label">Spielende</span>${seg("cnEnd", CN.ends, S.end)}</div><p class="hint" id="cnEndHint">${CN.endHint(S.end)}</p></div>` : ""}
         ${aw.map((a) => `<div class="award"><span class="field-label">${esc(a)}</span><div class="chips" data-award="${esc(a)}">${P.map((p) => `<button type="button" class="chip" data-id="${p}" aria-pressed="${S.awards[a] === p}">${g2.avatar({ id: p, name: playerName(p, e) }, "mini")}<span>${esc(playerName(p, e))}</span></button>`).join("")}</div></div>`).join("")}
         <div id="sTie"></div>`;
+        bindMode();
         $$("[data-pts]", box).forEach((i) => i.addEventListener("input", () => {
           S.pts[i.dataset.pts] = parseInt(i.value, 10);
           tie();
@@ -2837,7 +2869,7 @@
           S.tie = null;
           return;
         }
-        box.innerHTML = `<div class="tie"><span class="field-label">Gleichstand an der Spitze \u2013 wer hat gewonnen?</span><div class="chips">${L.map((p) => `<button type="button" class="chip" data-tie="${p}" aria-pressed="${S.tie === p}">${g2.avatar({ id: p, name: playerName(p, e) }, "mini")}<span>${esc(playerName(p, e))}</span></button>`).join("")}<button type="button" class="chip" data-tie="shared" aria-pressed="${S.tie === "shared"}"><span>Geteilter Sieg</span></button></div>${def.tieHint ? `<p class="hint">${def.tieHint}</p>` : ""}</div>`;
+        box.innerHTML = `<div class="tie"><span class="field-label">Gleichstand an der Spitze \u2013 wer hat gewonnen?</span><div class="chips">${L.map((p) => `<button type="button" class="chip" data-tie="${p}" aria-pressed="${S.tie === p}">${g2.avatar({ id: p, name: playerName(p, e) }, "mini")}<span>${esc(playerName(p, e))}</span></button>`).join("")}<button type="button" class="chip" data-tie="shared" aria-pressed="${S.tie === "shared"}"><span>Geteilter Sieg</span></button></div>${shOn(S.variant) ? `<p class="hint">${SH.tieHint}</p>` : def.tieHint ? `<p class="hint">${def.tieHint}</p>` : ""}</div>`;
         $$("[data-tie]", box).forEach((b) => b.addEventListener("click", () => {
           S.tie = b.dataset.tie;
           tie();
@@ -2847,6 +2879,9 @@
       $("#sSave", el).onclick = async () => {
         const P = ids();
         if (P.length < def.min) return toast(`W\xE4hle mindestens ${def.min} Spieler.`);
+        if (shOn(S.variant) && P.length > SH.max) return toast(SH.maxNote);
+        const shErr = byTiles() ? SH.check(S.sh, P) : "";
+        if (shErr) return toast(shErr);
         const totals = Object.fromEntries(P.map((p) => [p, Number.isFinite(S.pts[p]) ? S.pts[p] : 0]));
         if (Object.values(totals).every((v) => v === 0)) return toast(`Es sind noch keine ${esc(unit)} eingetragen.`);
         const L = leaders();
@@ -2871,6 +2906,7 @@
           ...Object.keys(awards).length ? { awards } : {},
           ...def.keep ? def.keep(e) : {},
           ...Object.keys(cnt).length ? { [CN.field]: cnt } : {},
+          ...byTiles() ? SH.pack(S.sh, P) : {},
           ...byBag() ? { ende: "beutel" } : {},
           tags: [...def.variants ? [vName(S.variant)] : [], plural(P.length, "Spieler", "Spieler"), ...byBag() ? ["Beutel leer"] : [], ...def.keepTags ? def.keepTags(e).filter((t) => t !== "Beutel leer") : []]
         };
@@ -3265,6 +3301,143 @@
   }
   // ---------- Statistik je Variante: Werte, die Kahlo-Catan je Platz mitschickt (kahlo.mitspieler[].x) ----------
   var kxEd = (m) => m?.kahlo?.editionen || [];
+  // ---------- Aufbruch der Menschheit: Siegpunkte aus den Plättchen und Markern vor den Spielern ----------
+  // Gespeichert in m.mensch = { lager: { id: { eu, as, au, am } }, jagd: { id: n }, fort: { kleidung: id, … } }, dazu awards
+  var AM_J = "Erfolgreichster Jäger", AM_S = "Schnellster Sammler";
+  var AM_R = [["eu", "Europa", 8, "#3E7CB1"], ["as", "Asien", 8, "#C8862B"], ["au", "Australien", 8, "#B5452C"], ["am", "Amerika", 9, "#5E8C3A"]];
+  var AM_F = [["kleidung", "Kleidung"], ["konstruktion", "Konstruktion"], ["nahrung", "Nahrung"], ["jagd", "Jagd"]];
+  var AM_Q = [["lager", "Lagerplätze", "#B5651D"], ["sammler", "Sammler", "#D9A520"], ["jagd", "Jagd-Marker", "#7A2E1D"], ["fort", "Fortschritt", "#4F7F6B"], ["jaeger", AM_J, "#5B5F73"]];
+  var amSum = (o) => AM_R.reduce((a, [k]) => a + (+o?.[k] || 0), 0);
+  var amAll4 = (D, id) => AM_R.every(([k]) => (+D.lager?.[id]?.[k] || 0) > 0);
+  // Schnellster Sammler: gibt es nur einen mit allen vier Farben, ist er es automatisch
+  function amFast(D, P) {
+    const c = P.filter((p) => amAll4(D, p));
+    return c.length === 1 ? c[0] : c.includes(D.schnell) ? D.schnell : null;
+  }
+  function amParts(D, P, id) {
+    const fast = amFast(D, P);
+    const x = { lager: amSum(D.lager?.[id]), sammler: amAll4(D, id) ? fast === id ? 2 : 1 : 0, jagd: +D.jagd?.[id] || 0, fort: AM_F.filter(([k]) => D.fort?.[k] === id).length, jaeger: D.jaeger === id ? 1 : 0 };
+    x.sum = x.lager + x.sammler + x.jagd + x.fort + x.jaeger;
+    return x;
+  }
+  var amData = (m) => m?.mensch ? { lager: m.mensch.lager || {}, jagd: m.mensch.jagd || {}, fort: m.mensch.fort || {}, jaeger: m.awards?.[AM_J] || null, schnell: m.awards?.[AM_S] || null } : null;
+  var AM_SHEET = {
+    variants: ["mensch"],
+    max: 4,
+    maxNote: "Aufbruch der Menschheit geht nur mit höchstens 4 Spielern.",
+    modes: [["detail", "Plättchen zählen"], ["sum", "Nur Gesamtpunkte"]],
+    tieHint: "Das Spiel endet sofort im eigenen Zug: Es gewinnt, wer zuerst 10 Siegpunkte hatte.",
+    has: (e) => !!e?.mensch,
+    get: (e) => JSON.parse(JSON.stringify(amData(e) || { lager: {}, jagd: {}, fort: {}, jaeger: null, schnell: null })),
+    points: (D, P) => Object.fromEntries(P.map((p) => [p, amParts(D, P, p).sum])),
+    awards: (D, P) => ({ [AM_J]: D.jaeger, [AM_S]: amFast(D, P) }),
+    check: (D, P) => P.filter((p) => amAll4(D, p)).length > 1 && !amFast(D, P) ? "Wähle noch den Schnellsten Sammler." : "",
+    pack(D, P) {
+      const pick = (o) => Object.fromEntries(P.filter((p) => o[p]).map((p) => [p, o[p]]));
+      return { mensch: { lager: pick(D.lager), jagd: pick(D.jagd), fort: Object.fromEntries(Object.entries(D.fort).filter(([, p]) => P.includes(p))) } };
+    },
+    render(box, { D, P, name, avatar, change }) {
+      const tot = (k) => P.reduce((a, p) => a + (+D.lager[p]?.[k] || 0), 0), jt = P.reduce((a, p) => a + (+D.jagd[p] || 0), 0);
+      const step = (p, k, lab, v, full, c, cls = "") => `<div class="am-st ${cls}"><i style="background:${c}" aria-hidden="true"></i><span>${lab}</span><div class="step"><button type="button" data-am="${p}|${k}|-1" aria-label="${lab} weniger, ${esc(name(p))}" ${v ? "" : "disabled"}>−</button><b>${v}</b><button type="button" data-am="${p}|${k}|1" aria-label="${lab} mehr, ${esc(name(p))}" ${full ? "disabled" : ""}>+</button></div></div>`;
+      const pick = (key, cur, list2, label, note) => `<div class="award"><span class="field-label">${label}${note ? ` <small class="muted">${note}</small>` : ""}</span><div class="chips" data-amp="${key}">${list2.map((p) => `<button type="button" class="chip" data-id="${p}" aria-pressed="${cur === p}">${avatar(p, "mini")}<span>${esc(name(p))}</span></button>`).join("")}</div></div>`;
+      const cand = P.filter((p) => amAll4(D, p)), fast = amFast(D, P), best = P.filter((p) => amParts(D, P, p).sum >= 10).length;
+      box.innerHTML = `<div class="am-ps">${P.map((p) => {
+        const x = amParts(D, P, p);
+        return `<article class="am-p"><header><span class="rin-name">${avatar(p, "dot")}${esc(name(p))}</span><b class="am-tot">${x.sum}<small> SP</small></b></header>
+          <p class="am-h">Lagerplatz-Plättchen <small>je 1 SP</small></p>
+          <div class="am-grid">${AM_R.map(([k, l, mx, c]) => step(p, k, l, +D.lager[p]?.[k] || 0, tot(k) >= mx, c)).join("")}</div>
+          ${step(p, "jagd", "Jagd-Marker <small>je 1 SP</small>", +D.jagd[p] || 0, jt >= 5, "#7A2E1D", "wide")}
+          ${x.sammler ? `<p class="am-got">Alle vier Farben: <b>${x.sammler === 2 ? "Schnellster Sammler, 2 SP" : "Sammler, 1 SP"}</b></p>` : ""}</article>`;
+      }).join("")}</div>
+      <p class="hint">Es zählt nur, was vor euch liegt. Lager auf dem Spielplan geben keine Punkte. Nord- und Südamerika haben dieselbe Farbe.</p>
+      ${cand.length > 1 ? pick("schnell", fast, cand, "Schnellster Sammler", "2 SP · wer hatte zuerst alle vier Farben?") : ""}
+      ${pick("jaeger", D.jaeger, P, "Erfolgreichster Jäger", "1 SP · ab 2 Entdeckungs-Plättchen, wer am meisten hat")}
+      <h3 class="sub-h">Fortschritts-Marker <small class="muted">· je 1 SP, wer zuerst Stufe 4 erreicht hat</small></h3>
+      ${AM_F.map(([k, l]) => pick("fort." + k, D.fort[k], P, l)).join("")}
+      ${best ? "" : '<p class="notice am-note">Noch hat niemand 10 Siegpunkte. Regulär endet das Spiel erst dann.</p>'}
+      ${best > 1 ? '<p class="notice am-note">Mehr als ein Spieler hat 10 Siegpunkte. Prüft die Eingaben: Das Spiel endet beim ersten.</p>' : ""}`;
+      const redo = (sel) => {
+        change();
+        const b = $(sel, box);
+        if (b && !b.disabled) b.focus({ preventScroll: true });
+      };
+      $$("[data-am]", box).forEach((b) => b.addEventListener("click", () => {
+        const [p, k, d] = b.dataset.am.split("|"), o = k === "jagd" ? D.jagd : D.lager[p] || (D.lager[p] = {}), f = k === "jagd" ? p : k;
+        o[f] = Math.max(0, (+o[f] || 0) + +d);
+        redo(`[data-am="${b.dataset.am}"]`);
+      }));
+      $$("[data-amp]", box).forEach((c) => c.addEventListener("click", (ev) => {
+        const b = ev.target.closest(".chip");
+        if (!b) return;
+        const key = c.dataset.amp, o = key.startsWith("fort.") ? D.fort : D, f = key.replace("fort.", "");
+        o[f] = o[f] === b.dataset.id ? null : b.dataset.id;
+        redo(`[data-amp="${key}"] [data-id="${b.dataset.id}"]`);
+      }));
+    }
+  };
+  function amStats(ms) {
+    const map = new Map();
+    let games = 0;
+    for (const m of ms) {
+      const D = amData(m);
+      if (!D) continue;
+      games++;
+      for (const id of m.players) {
+        if (!map.has(id)) map.set(id, { id, name: playerName(id, m), games: 0, wins: 0, q: {}, r: {}, f: {}, all4: 0, fast: 0 });
+        const s = map.get(id), x = amParts(D, m.players, id);
+        s.games++;
+        if ((m.winners || []).includes(id)) s.wins++;
+        for (const [k] of AM_Q) s.q[k] = (s.q[k] || 0) + x[k];
+        for (const [k] of AM_R) s.r[k] = (s.r[k] || 0) + (+D.lager[id]?.[k] || 0);
+        for (const [k] of AM_F) if (D.fort[k] === id) s.f[k] = (s.f[k] || 0) + 1;
+        if (x.sammler) s.all4++;
+        if (x.sammler === 2) s.fast++;
+      }
+    }
+    const list2 = [...map.values()].map((s) => Object.assign(s, { player: { id: s.id, name: s.name }, lager: s.q.lager, jagd: s.q.jagd, fort: s.q.fort, sum: AM_Q.reduce((a, [k]) => a + s.q[k], 0) }));
+    return { list: list2, games };
+  }
+  function amTiles(ms) {
+    const K = amStats(ms);
+    if (!K.games) return [];
+    const T = (title, key, note) => {
+      const r = top(K.list, key, { filter: (s) => s[key] > 0 });
+      return statTile(title, r ? r.value : "–", r ? whoList(catan_default, r.who) : '<span class="muted">noch niemand</span>', note);
+    };
+    return [T("Weltenbummler", "lager", "Lagerplatz-Plättchen insgesamt"), T("Pionier", "fort", "Fortschritts-Marker insgesamt"), T("Großwildjäger", "jagd", "Jagd-Marker insgesamt")];
+  }
+  function amBars(list2) {
+    tip();
+    const mx = Math.max(...list2.map((s) => s.sum / s.games), 1e-4);
+    return `<div class="kw-bars">${[...list2].sort((a, b) => b.sum / b.games - a.sum / a.games).map((s) => `<div class="kw-row"><span class="bar-label">${catan_default.avatar(s, "mini")}${esc(s.name)}</span><span class="kw-track">${AM_Q.map(([k, l, c]) => s.q[k] ? `<span style="width:${s.q[k] / s.games / mx * 100}%;background:${c}" data-tip="<b>${esc(s.name)}</b><br>${l}: Ø ${fmtNum(s.q[k] / s.games)} SP"></span>` : "").join("")}</span><span class="kw-val">Ø ${fmtNum(s.sum / s.games)}</span></div>`).join("")}</div>
+      <div class="legend">${AM_Q.map(([, l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}</div>`;
+  }
+  function amDash(ms) {
+    const K = amStats(ms);
+    if (!K.games) return "";
+    return `<section class="panel"><h2 class="panel-title">Woher kommen die Punkte? <small class="muted">· Aufbruch der Menschheit</small></h2>${qualOnly(K.list, amBars(qual(K.list)))}</section>`;
+  }
+  function amMore(ms) {
+    const K = amStats(ms);
+    if (!K.games) return "";
+    const rows = [...K.list].sort((a, b) => b.lager - a.lager);
+    const tab = (cols, val) => `<div class="table-wrap"><table class="lb"><thead><tr><th class="l">Spieler</th><th>Partien</th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${rows.map((s) => `<tr><td class="l">${catan_default.avatar(s, "mini")}<span class="nm">${esc(s.name)}</span></td><td>${s.games}</td>${cols.map(([k]) => `<td>${val(s, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return `<h3 class="sub-h">Punkte nach Herkunft <small class="muted">· Aufbruch der Menschheit, insgesamt</small></h3>${tab(AM_Q, (s, k) => s.q[k])}
+      <h3 class="sub-h">Lagerplatz-Plättchen je Erdteil</h3>${tab(AM_R, (s, k) => s.r[k])}
+      <h3 class="sub-h">Fortschritts-Marker</h3>${tab(AM_F, (s, k) => s.f[k] || 0)}
+      <h3 class="sub-h">Alle vier Farben gesammelt</h3>${tab([["all4", "Geschafft"], ["fast", "Als Erster"]], (s, k) => s[k])}
+      <p class="hint">Nur Partien, bei denen die Plättchen einzeln eingetragen sind.</p>`;
+  }
+  function amLine(m) {
+    const D = amData(m);
+    if (!D) return "";
+    const ids = [...m.players].sort((a, b) => (m.places?.[a] ?? 9) - (m.places?.[b] ?? 9));
+    return ids.map((id) => {
+      const x = amParts(D, m.players, id), bits = AM_Q.filter(([k]) => x[k] && k !== "sammler" && k !== "jaeger").map(([k, l]) => `${l} ${x[k]}`);
+      if (x.sammler === 1) bits.push("Sammler 1");
+      return `<p class="others"><b>${esc(playerName(id, m))}</b> ${bits.join(" · ") || "–"}</p>`;
+    }).join("");
+  }
   var KX = [
     { k: "seefahrer", n: "Seefahrer", test: (m) => kxEd(m).includes("seefahrer"), f: [["inseln", "Neue Inseln", "Inselentdecker"], ["schiffe", "Schiffe gebaut", "Reeder"]] },
     { k: "staedte", n: "St\xE4dte & Ritter", test: (m) => kxEd(m).includes("staedte"), f: [["verteidiger", "Verteidiger von Catan", "Bester Verteidiger"], ["metropolen", "Metropolen", "Metropolen-Baumeister"], ["ritter", "Ritter aufgestellt", "Gr\xF6\xDFter Ritterorden"], ["ritterStufe", "Ritterst\xE4rke am Ende"], ["ausbau", "Stadtausbau-Stufen"], ["fortschritt", "Fortschrittskarten gespielt"]] },
@@ -3332,9 +3505,11 @@
     };
     return gs.map((G) => kxTable(G, st, false) + G.f.filter(([, , t]) => t).map(([f, l]) => bars(G, f, `\xD8 ${l} je Partie`)).join("")).join("") + (ms.some((m) => m.kahlo?.barbaren != null) ? `<p class="hint">Barbarenangriffe: \xD8 ${fmtNum(kcAvg(ms.filter((m) => m.kahlo?.barbaren != null).map((m) => +m.kahlo.barbaren)))} je Partie (St\xE4dte & Ritter).</p>` : "") + (ms.some((m) => m.kahlo?.raum) ? `<p class="hint">Xorr-Angriffe: \xD8 ${fmtNum(kcAvg(ms.filter((m) => m.kahlo?.raum?.tief).map((m) => +m.kahlo.raum.angriffe || 0)))} je Tiefraum-Partie.</p>` : "");
   }
+  var AM_ART = '<svg viewBox="0 0 180 130"><circle cx="126" cy="50" r="30" fill="#F2A33A"/><path d="M0 104 L40 58 L66 84 L92 46 L134 96 L152 78 L180 104 V130 H0Z" fill="#C98A55"/><path d="M0 112 Q60 96 110 108 T180 106 V130 H0Z" fill="#8A4B2A"/><path d="M34 114 L60 66 L86 114Z" fill="#E9CFA3" stroke="#4A2A18" stroke-width="3" stroke-linejoin="round"/><path d="M54 114 L60 88 L68 114Z" fill="#4A2A18"/><path d="M55 60 L62 72 M65 60 L58 72" stroke="#4A2A18" stroke-width="3" stroke-linecap="round"/><path d="M112 114 C102 102 114 96 113 84 C124 92 130 104 120 114Z" fill="#E4572E"/><path d="M115 114 C111 107 117 103 117 97 C122 103 123 109 119 114Z" fill="#FFD166"/><path d="M102 118 L130 112 M102 112 L130 118" stroke="#4A2A18" stroke-width="4" stroke-linecap="round"/></svg>';
   var CATAN_HOOKS = {
     variantOf: ctVariant,
     counters: CT_COUNTERS,
+    sheet: AM_SHEET,
     modes: [["multi", "Mehrspieler"], ["solo", "Einzelspieler"]],
     isSolo: kcIsSoloCat,
     solo: { dashboard: kcSoloDash, statistik: kcSoloStat, verlauf: kcSoloHist },
@@ -3358,14 +3533,14 @@
       }
       kxAgg(st);
     },
-    extraTiles: (st, T, ms) => [...kwTiles(ms), ...ms.some(isKC) ? [
+    extraTiles: (st, T, ms) => [...kwTiles(ms), ...amTiles(ms), ...ms.some(isKC) ? [
       T("Schnellster Sieg", "fastWin", (v) => plural(v, "Runde", "Runden"), { low: true, filter: (s) => s.fastWin != null, note: "in Kahlo-Catan" }),
       ...st.some((s) => s.ritter > 0) ? [T("Meiste Ritter", "ritter", (v) => v, { filter: (s) => s.ritter > 0, note: ms.some((m) => kxEd(m).includes("staedte")) ? "Ritterkarten bzw. Ritter auf dem Brett (St\xE4dte & Ritter)" : "ausgespielt in Kahlo-Catan" })] : []
     ] : [], ...kxTiles(st, T, ms)],
     emptyExtra: () => `<section class="panel ct-onl"><div><h2 class="panel-title">Kahlo-Catan</h2><p>Partien aus dem Online-Spiel landen automatisch hier.</p></div>${ctLink("Zum Online-Spiel")}</section>`,
     dashExtra(ms, st = []) {
       const kc = ms.filter(isKC);
-      if (!kc.length) return kwDash(ms) + `<section class="panel ct-onl"><div><h2 class="panel-title">Kahlo-Catan</h2><p>Partien aus dem Online-Spiel landen automatisch hier, mit Karte, Runden, Dauer und W\xFCrfelverteilung.</p></div>${ctLink("Zum Online-Spiel")}</section>`;
+      if (!kc.length) return kwDash(ms) + amDash(ms) + `<section class="panel ct-onl"><div><h2 class="panel-title">Kahlo-Catan</h2><p>Partien aus dem Online-Spiel landen automatisch hier, mit Karte, Runden, Dauer und W\xFCrfelverteilung.</p></div>${ctLink("Zum Online-Spiel")}</section>`;
       const rounds = kc.map((m) => kcNum(m.kahlo?.runden)).filter((v) => v != null), mins = kc.map((m) => kcNum(m.kahlo?.minuten)).filter((v) => v != null);
       const maps = {};
       kc.forEach((m) => {
@@ -3374,7 +3549,7 @@
       });
       const fav = Object.entries(maps).sort((a, b) => b[1] - a[1])[0];
       const fact = (l, v) => `<div class="ct-fact"><small>${l}</small><b>${v}</b></div>`;
-      return kwDash(ms) + kxPanel(ms, st) + `<section class="panel ct-kc"><div class="ct-kc-head"><h2 class="panel-title">Kahlo-Catan</h2>${ctLink("Online spielen", "sm")}</div>
+      return kwDash(ms) + amDash(ms) + kxPanel(ms, st) + `<section class="panel ct-kc"><div class="ct-kc-head"><h2 class="panel-title">Kahlo-Catan</h2>${ctLink("Online spielen", "sm")}</div>
       <div class="ct-facts">${fact("Partien", kc.length)}${fact("\xD8 Runden", rounds.length ? fmtNum(kcAvg(rounds), 0) : "–")}${fact("\xD8 Dauer", mins.length ? `${fmtNum(kcAvg(mins), 0)} Min` : "–")}${fact("Lieblingskarte", fav ? esc(fav[0]) : "–")}</div>
       ${diceHist(kcDice(kc))}</section>`;
     },
@@ -3383,7 +3558,7 @@
       return kc ? `<p class="hint ct-split">${kc} aus Kahlo-Catan \xB7 ${ms.length - kc} am Brett</p>` : "";
     },
     lineExtra(m) {
-      if (!isKC(m)) return kwLine(m);
+      if (!isKC(m)) return kwLine(m) + amLine(m);
       const k = m.kahlo || {}, bits = [];
       (k.editionen || []).forEach((e) => bits.push(esc(KC_ED[e] || e)));
       if (kcMap(m)) bits.push(esc(kcMap(m)));
@@ -3399,10 +3574,10 @@
     },
     neuNote: (e) => e && isKC(e) ? '<p class="notice ct-note">Diese Partie kommt aus Kahlo-Catan. \xC4nderungen hier \xFCberschreiben das Ergebnis aus der App.</p>' : e ? "" : `<section class="panel ct-onl sm"><p>Partien aus <b>Kahlo-Catan</b> tr\xE4gt die App selbst ein. Hier nur Partien am echten Spielbrett eintragen.</p>${ctLink("Online spielen")}</section>`,
     keep: (e) => e && isKC(e) ? { ...e.online != null ? { online: e.online } : {}, ...e.kahlo ? { kahlo: e.kahlo } : {} } : {},
-    keepTags: (e) => e && isKC(e) ? (e.tags || []).filter((t) => !/^\d+ Spieler$/.test(t) && !["Normal", "Catan Energie", "Raumfahrer", "Energien"].includes(t)) : [],
+    keepTags: (e) => e && isKC(e) ? (e.tags || []).filter((t) => !/^\d+ Spieler$/.test(t) && !["Normal", "Catan Energie", "Raumfahrer", "Aufbruch der Menschheit", "Energien"].includes(t)) : [],
     moreExtra(ms, st) {
       const kc = ms.filter(isKC);
-      if (!kc.length) return kwMore(ms);
+      if (!kc.length) return kwMore(ms) + amMore(ms);
       const byMap = {};
       kc.forEach((m) => {
         const n = kcMap(m) || "–", o = byMap[n] || (byMap[n] = { n: 0, r: [], t: [] });
@@ -3414,7 +3589,7 @@
       const bars = (list2, val, o = {}) => barChart(list2.map((s) => ({ label: s.name, value: val(s), icon: catan_default.avatar(s, "mini"), color: col(s.id), note: o.note ? o.note(s) : "" })), { digits: o.digits ?? 1 });
       const kcSt = st.filter((s) => s.kcGames);
       const brett = ms.length - kc.length, onl = kc.filter((m) => m.online).length;
-      return `${kwMore(ms)}${kxMore(ms, st)}<h3 class="sub-h">Wo gespielt?</h3>${stackBar([{ label: "Kahlo-Catan online", value: onl, color: "#B5371F" }, { label: "Kahlo-Catan auf einem Ger\xE4t", value: kc.length - onl, color: "#E9B824" }, { label: "Am Brett", value: brett, color: "#2C64B5" }], { label: "Herkunft" })}
+      return `${kwMore(ms)}${amMore(ms)}${kxMore(ms, st)}<h3 class="sub-h">Wo gespielt?</h3>${stackBar([{ label: "Kahlo-Catan online", value: onl, color: "#B5371F" }, { label: "Kahlo-Catan auf einem Ger\xE4t", value: kc.length - onl, color: "#E9B824" }, { label: "Am Brett", value: brett, color: "#2C64B5" }], { label: "Herkunft" })}
       <div class="legend"><span><i style="background:#B5371F"></i>online (${onl})</span><span><i style="background:#E9B824"></i>ein Ger\xE4t (${kc.length - onl})</span><span><i style="background:#2C64B5"></i>am Brett (${brett})</span></div>
       ${diceHist(kcDice(kc))}
       <h3 class="sub-h">Karten in Kahlo-Catan</h3><div class="table-wrap"><table class="lb"><thead><tr><th class="l">Karte</th><th>Partien</th><th>\xD8 Runden</th><th>\xD8 Dauer</th></tr></thead><tbody>${Object.entries(byMap).sort((a, b) => b[1].n - a[1].n).map(([n, o]) => `<tr><td class="l">${esc(n)}</td><td>${o.n}</td><td>${o.r.length ? fmtNum(kcAvg(o.r), 0) : "–"}</td><td>${o.t.length ? `${fmtNum(kcAvg(o.t), 0)} Min` : "–"}</td></tr>`).join("")}</tbody></table></div>
@@ -3432,10 +3607,10 @@
     min: 2,
     max: 6,
     unit: "Siegpunkte",
-    variants: [["normal", "Normal"], ["energie", "Catan Energie"], ["raumfahrer", "Raumfahrer"]],
-    awards: { normal: ["L\xE4ngste Handelsstra\xDFe", "Gr\xF6\xDFte Rittermacht"], energie: ["L\xE4ngste Handelsstra\xDFe", "Aktivster Umweltsch\xFCtzer"] },
+    variants: [["normal", "Normal"], ["energie", "Catan Energie"], ["raumfahrer", "Raumfahrer"], ["mensch", "Aufbruch der Menschheit"]],
+    awards: { normal: ["L\xE4ngste Handelsstra\xDFe", "Gr\xF6\xDFte Rittermacht"], energie: ["L\xE4ngste Handelsstra\xDFe", "Aktivster Umweltsch\xFCtzer"], mensch: [AM_J, AM_S] },
     ...CATAN_HOOKS,
-    hint: (v) => v === "normal" ? "Siegpunkte am Ende inkl. Siegpunktkarten. Unten optional: wer die Handelsstra\xDFe und die Rittermacht hatte." : v === "energie" ? "Siegpunkte am Spielende eintragen. Darunter die Kraftwerke, die am Ende auf dem Brett stehen." : "Siegpunkte am Spielende eintragen.",
+    hint: (v) => v === "normal" ? "Siegpunkte am Ende inkl. Siegpunktkarten. Unten optional: wer die Handelsstra\xDFe und die Rittermacht hatte." : v === "energie" ? "Siegpunkte am Spielende eintragen. Darunter die Kraftwerke, die am Ende auf dem Brett stehen." : v === "mensch" ? "Siegpunkte am Spielende eintragen. Wer zuerst 10 hat, gewinnt." : "Siegpunkte am Spielende eintragen.",
     avatar: (p, size = "dot") => `<span class="av av-${size}" aria-hidden="true">${house(pickFor("catan", PAL8, p.id).c)}</span>`,
     icons: { pal: PAL8, current: (p) => pickFor("catan", PAL8, p.id), render: (x) => house(x.c) },
     colorOf: (id) => {
@@ -3448,7 +3623,8 @@
     header: () => `<div class="ct-board v-normal" aria-hidden="true">${hex(HEX.wood, "b1")}${hex(HEX.wheat, "b2", 9)}${hex(HEX.brick, "b3", 5)}${hex(HEX.sheep, "b4")}${hex(HEX.desert, "b5")}${hex(HEX.ore, "b6", 8)}${hex(HEX.wood, "b7", 4)}${house("#C0392B", "s1")}${house("#2C64B5", "s2")}</div>
     <div class="ct-board ct-energy v-energie" aria-hidden="true">${ehex("#0E8F6E", "b1", "wind")}${ehex("#F2B705", "b2", "sun")}${ehex("#2E7D32", "b3", "leaf")}${ehex("#1E88C8", "b4", "bolt")}${ehex("#7CB342", "b5", "wind")}${ehex("#F2B705", "b6", "sun")}${ehex("#0E8F6E", "b7", "bolt")}</div>
     <div class="ct-space v-raumfahrer" aria-hidden="true"><span class="planet p1"></span><span class="planet p2"></span><span class="planet p3"></span>${ROCKET}</div>
-    <h1 class="g-title">Catan</h1><p class="g-sub"><span class="v-normal">Normal \xB7 Catan Energie \xB7 Raumfahrer</span><span class="v-energie">Catan Energie \u2013 Wind, Sonne, Strom</span><span class="v-raumfahrer">Raumfahrer \u2013 auf zu neuen Sternen</span></p>${ctLink("Online spielen", "ct-online-head")}`
+    <div class="ct-stone v-mensch" aria-hidden="true">${AM_ART}</div>
+    <h1 class="g-title">Catan</h1><p class="g-sub"><span class="v-normal">Normal \xB7 Catan Energie \xB7 Raumfahrer \xB7 Aufbruch der Menschheit</span><span class="v-energie">Catan Energie \u2013 Wind, Sonne, Strom</span><span class="v-raumfahrer">Raumfahrer \u2013 auf zu neuen Sternen</span><span class="v-mensch">Aufbruch der Menschheit – von Afrika in die Welt</span></p>${ctLink("Online spielen", "ct-online-head")}`
   });
 
   // js/games/schiffe.js
@@ -7843,7 +8019,7 @@
 
   // js/app.js
   var app;
-  var APP_VERSION = "4.4";
+  var APP_VERSION = "4.5";
   var TABS = [["dashboard", "Dashboard"], ["neu", "Neues Spiel"], ["statistik", "Statistik"], ["verlauf", "Verlauf"]];
   var current = null;
   function parse() {

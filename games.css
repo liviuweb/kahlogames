@@ -1261,3 +1261,40 @@ body.sl-flossen::before { content: ''; position: fixed; inset: 0; z-index: -1; p
   .sl-row:has(.sl-pick) .sl-pick { order: 3; flex: 1 0 100%; }
   .sl-pick button { flex: 1; }
 }
+
+/* ---- Catan: Aufbruch der Menschheit ---- */
+.theme-catan .v-mensch { display: none; }
+body.theme-catan[data-variant="mensch"] .v-normal { display: none; }
+body.theme-catan[data-variant="mensch"] .v-mensch { display: block; }
+body.theme-catan[data-variant="mensch"] .g-sub .v-mensch { display: inline; }
+body.theme-catan[data-variant="mensch"] {
+  --bg: #F3E3C8; --ink: #35211A; --muted: #75584A; --line: rgba(53, 33, 26, .17); --card: #FCF5E8; --field: #FFFDF8;
+  --accent: #A3401C; --accent-ink: #fff; --accent-soft: #EBD3AE;
+  background: radial-gradient(55% 35% at 100% 0, rgba(242, 163, 58, .42), transparent 70%), linear-gradient(180deg, #F6D9AE 0, #F3E3C8 45%);
+  background-attachment: fixed !important;
+}
+body.theme-catan[data-variant="mensch"] .g-title { color: #A3401C; }
+.ct-stone { position: absolute; right: 12px; top: 14px; width: 180px; z-index: 1; }
+.ct-stone svg { display: block; width: 100%; border-radius: 18px; }
+@media (max-width: 420px) { .ct-stone { transform: scale(.72); transform-origin: top right; } }
+.am-mode { margin-bottom: 14px; }
+.am-ps { display: grid; gap: 12px; }
+.am-p { padding: 12px 14px; border-radius: 14px; background: var(--field); border: 1.5px solid var(--line); }
+.am-p header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.am-tot { font: 700 28px/1 var(--num); font-variant-numeric: tabular-nums; }
+.am-tot small { font-size: 14px; color: var(--muted); }
+.am-h { margin: 10px 0 4px; font-weight: 600; font-size: 14.5px; }
+.am-h small, .am-st small { color: var(--muted); font-weight: 400; }
+.am-grid { display: grid; gap: 0 22px; }
+.am-st { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 5px 0; font-size: 15px; }
+.am-st > i { width: 14px; height: 14px; border-radius: 50%; }
+.am-st.wide { margin-top: 6px; padding-top: 10px; border-top: 1.5px dashed var(--line); }
+.am-st .step button:disabled { opacity: .35; cursor: default; }
+.am-got { margin: 8px 0 0; padding: 7px 11px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; }
+.am-note { margin: 14px 0 0; }
+@media (min-width: 600px) { .am-grid { grid-template-columns: 1fr 1fr; } }
+/* Fünf Varianten passen auf dem Handy nicht in eine Zeile */
+@media (max-width: 620px) {
+  .theme-catan .seg[data-seg="variant"], .theme-catan .seg[data-seg="sv"] { display: flex; flex-wrap: wrap; border-radius: 24px; }
+  .theme-catan .seg[data-seg="variant"] button, .theme-catan .seg[data-seg="sv"] button { flex: 1 1 auto; white-space: nowrap; }
+}
